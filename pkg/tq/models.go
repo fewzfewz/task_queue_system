@@ -33,7 +33,7 @@ type SubmitJobRequest struct {
 	CronExpr         string                 `json:"cron_expr,omitempty"`
 	RunAt            *time.Time             `json:"run_at,omitempty"`
 	CorrelationID    string                 `json:"correlation_id,omitempty"`
-	Timeout          int                    `json:"timeout_seconds,omitempty"`
+	Timeout          int                    `json:"timeout,omitempty"`
 	Version          int                    `json:"version,omitempty"`
 	Webhook          *WebhookConfig         `json:"webhook,omitempty"`
 	DedupKey         string                 `json:"dedup_key,omitempty"`
@@ -52,7 +52,7 @@ type Job struct {
 	Retries       int                    `json:"retries"`
 	MaxRetries    int                    `json:"max_retries"`
 	CorrelationID string                 `json:"correlation_id,omitempty"`
-	Timeout       int                    `json:"timeout_seconds"`
+	Timeout       int                    `json:"timeout"`
 	Version       int                    `json:"version"`
 	Progress      float64                `json:"progress"`
 	CreatedAt     time.Time              `json:"created_at"`
@@ -103,6 +103,7 @@ type BatchJobResult struct {
 // BatchJobError contains the failure reason.
 type BatchJobError struct {
 	Index int    `json:"index"`
+	JobID string `json:"job_id,omitempty"`
 	Error string `json:"error"`
 }
 

@@ -36,9 +36,15 @@ class MockTaskQueueServer(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(resp).encode("utf-8"))
         elif self.path == "/jobs/batch":
             jobs_list = data.get("jobs", [])
-            ids = [f"batch-{i}" for i in range(len(jobs_list))]
-            resp = {"job_ids": ids, "count": len(ids)}
-            self.send_response(201)
+            resp = {
+                "successful": [
+                    {"index": i, "job": {"id": f"batch-{i}", "type": job["type"], "status": "pending"}}
+                    for i, job in enumerate(jobs_list)
+                ],
+                "total": len(jobs_list),
+                "processed": len(jobs_list),
+            }
+            self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps(resp).encode("utf-8"))
@@ -130,8 +136,9 @@ class TestTaskQueueClient(unittest.TestCase):
             {"type": "email", "payload": {"to": "1@a.com"}},
             {"type": "email", "payload": {"to": "2@a.com"}},
         ])
-        self.assertEqual(batch_resp["count"], 2)
-        self.assertEqual(len(batch_resp["job_ids"]), 2)
+        self.assertEqual(batch_resp["total"], 2)
+        self.assertEqual(batch_resp["processed"], 2)
+        self.assertEqual([item["job"]["id"] for item in batch_resp["successful"]], ["batch-0", "batch-1"])
 
     def test_get_status(self):
         client = taskqueue.Client(self.base_url, api_key="test-key")

@@ -1,11 +1,36 @@
 package dto
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	"task-queue-system/internal/jobs"
 )
+
+func TestFromJobIncludesExecutionResult(t *testing.T) {
+	job := jobs.NewJob("custom", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 30, 1, "tenant-a")
+	job.Status = jobs.StatusCompleted
+	job.Progress = 100
+	job.ProcessedBy = "worker-1"
+	job.Result = map[string]interface{}{"output": "done"}
+
+	encoded, err := json.Marshal(FromJob(job))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response map[string]interface{}
+	if err := json.Unmarshal(encoded, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response["processed_by"] != "worker-1" {
+		t.Fatalf("processed_by = %v", response["processed_by"])
+	}
+	result, ok := response["result"].(map[string]interface{})
+	if !ok || result["output"] != "done" {
+		t.Fatalf("result = %v", response["result"])
+	}
+}
 
 func TestCreateJobRequestValidate(t *testing.T) {
 	tests := []struct {

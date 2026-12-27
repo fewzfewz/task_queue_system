@@ -34,11 +34,14 @@ export interface JobResponse {
     created_at?: string;
     updated_at?: string;
     processed_by?: string;
+    error_history?: Array<{ attempt: number; error: string; timestamp: string }>;
 }
 
 export interface BatchSubmitResponse {
-    job_ids: string[];
-    count: number;
+    successful: Array<{ index: number; job: JobResponse }>;
+    failed?: Array<{ index: number; job_id?: string; error: string }>;
+    total: number;
+    processed: number;
 }
 
 export interface ListJobsFilter {

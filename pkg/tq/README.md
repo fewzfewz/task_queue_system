@@ -4,11 +4,8 @@ This package provides a strongly-typed, native Go client for interacting with th
 
 ## Installation
 
-```bash
-go get github.com/your-org/task-queue-system/pkg/tq
-```
-
-*(Note: update the import path to match your module name)*
+Use the module path for your deployment or local module replacement. In this
+repository the import path is `task-queue-system/pkg/tq`.
 
 ## Usage Example
 
@@ -50,17 +47,22 @@ func main() {
 	if err != nil {
 		log.Fatalf("Submit failed: %v", err)
 	}
+	fmt.Println("Deduplicated job ID:", dedupJob.ID)
 
-	// 3. High-Performance Batch Submit (creates thousands of jobs in 1 round trip)
+	// 3. Batch Submit (up to 100 jobs per request)
 	batch, err := client.SubmitBatch(context.Background(), []tq.SubmitJobRequest{
 		{Type: "email", Payload: map[string]interface{}{"to": "user1@example.com"}},
 		{Type: "email", Payload: map[string]interface{}{"to": "user2@example.com"}},
 	})
+	if err != nil {
+		log.Fatalf("SubmitBatch failed: %v", err)
+	}
+	fmt.Printf("Batch: %d successful, %d failed\n", len(batch.Successful), len(batch.Failed))
 
 	// 4. Submit a recurring cron job
 	cronJob, err := client.Submit(context.Background(), tq.SubmitJobRequest{
-		Type: "daily-report",
-		Payload: map[string]interface{}{},
+		Type: "email",
+		Payload: map[string]interface{}{"to": "reports@example.com"},
 		CronExpr: "0 8 * * *", // run daily at 8 AM
 	})
 	if err != nil {

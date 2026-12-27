@@ -42,6 +42,11 @@ Methods available on `TaskQueueClient`:
 - `listJobs(filter)`
 - `pause(jobId)` / `resume(jobId)` / `cancel(jobId)`
 
+Batch responses contain `total`, `processed`, `successful` (`index`, `job`),
+and optional `failed` (`index`, `job_id`, `error`). Check both arrays; HTTP
+207 means some saved jobs were not confirmed in the queue. A batch accepts up
+to 100 jobs.
+
 ### Go Client
 
 See the [Go Client SDK Documentation](../pkg/tq/README.md).

@@ -47,7 +47,7 @@ type CreateJobRequest struct {
 	Version int `json:"version"`
 	// TenantID is for multi-tenancy.
 	TenantID string `json:"tenant_id"`
-	// DedupKey is an optional idempotency key for exactly-once deduplication.
+	// DedupKey is an optional submission idempotency key.
 	DedupKey string `json:"dedup_key,omitempty"`
 	// Dependencies is an optional list of job IDs that must complete before this job runs.
 	Dependencies []string `json:"dependencies,omitempty"`
@@ -153,6 +153,8 @@ type JobResponse struct {
 	TenantID         string                 `json:"tenant_id,omitempty"`
 	Paused           bool                   `json:"paused"`
 	Progress         float64                `json:"progress"`
+	ProcessedBy      string                 `json:"processed_by,omitempty"`
+	Result           interface{}            `json:"result,omitempty"`
 	DedupKey         string                 `json:"dedup_key,omitempty"`
 	Dependencies     []string               `json:"dependencies,omitempty"`
 	ShardKey         string                 `json:"shard_key,omitempty"`
@@ -214,6 +216,8 @@ func FromJob(j *jobs.Job) JobResponse {
 		ExpiresAt:        expiresAt,
 		Paused:           j.Paused,
 		Progress:         j.Progress,
+		ProcessedBy:      j.ProcessedBy,
+		Result:           j.Result,
 		DedupKey:         j.DedupKey,
 		Dependencies:     j.Dependencies,
 		ShardKey:         j.ShardKey,
