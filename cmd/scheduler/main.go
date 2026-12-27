@@ -295,6 +295,10 @@ func (d *defaultMaintenanceExecutor) ReconcilePendingDeliveries(ctx context.Cont
 	return d.svc.ReconcilePendingDeliveries(ctx)
 }
 
+func (d *defaultMaintenanceExecutor) PromoteReadyDAGJobs(ctx context.Context) (int64, error) {
+	return d.svc.PromoteReadyDAGJobs(ctx)
+}
+
 func (d *defaultMaintenanceExecutor) RecurringJobsDue(ctx context.Context) (int, error) {
 	return d.svc.RecurringJobsDue(ctx)
 }
@@ -365,6 +369,13 @@ func runMaintenanceTick(ctx context.Context, exec MaintenanceExecutor, elector *
 	// 5. Job Archiving (run every ~1 hour / 2400 ticks)
 	tickCount++
 	if tickCount%20 == 0 {
+		if promoter, ok := exec.(interface {
+			PromoteReadyDAGJobs(context.Context) (int64, error)
+		}); ok {
+			if _, err := promoter.PromoteReadyDAGJobs(ctx); err != nil {
+				log.Error("dependent job promotion failed", "error", err)
+			}
+		}
 		if reconciler, ok := exec.(interface {
 			ReconcilePendingDeliveries(context.Context) (int, error)
 		}); ok {

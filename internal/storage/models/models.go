@@ -972,11 +972,69 @@ func (s *RedisStore) GetByIDs(ctx context.Context, ids []string) ([]*jobs.Job, e
 }
 
 func (s *RedisStore) GetReadyDAGJobs(ctx context.Context, limit int) ([]*jobs.Job, error) {
-	return nil, nil // DAGs not supported in pure redis store
+	if limit <= 0 {
+		limit = 100
+	}
+	vals, err := s.client.HVals(ctx, jobStoreKey).Result()
+	if err != nil {
+		return nil, fmt.Errorf("redis_store: list DAG jobs: %w", err)
+	}
+	var ready []*jobs.Job
+	for _, raw := range vals {
+		var job jobs.Job
+		if json.Unmarshal([]byte(raw), &job) != nil || job.Status != jobs.StatusPending || len(job.Dependencies) == 0 || job.Paused || job.RunAt.After(time.Now()) {
+			continue
+		}
+		ok, err := s.dependenciesComplete(ctx, job.Dependencies)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			ready = append(ready, &job)
+		}
+	}
+	sort.Slice(ready, func(i, j int) bool { return ready[i].CreatedAt.Before(ready[j].CreatedAt) })
+	if len(ready) > limit {
+		ready = ready[:limit]
+	}
+	return ready, nil
 }
 
 func (s *RedisStore) GetDependentJobs(ctx context.Context, parentID string) ([]*jobs.Job, error) {
-	return nil, nil // DAGs not supported in pure redis store
+	vals, err := s.client.HVals(ctx, jobStoreKey).Result()
+	if err != nil {
+		return nil, fmt.Errorf("redis_store: list dependent jobs: %w", err)
+	}
+	var dependents []*jobs.Job
+	for _, raw := range vals {
+		var job jobs.Job
+		if json.Unmarshal([]byte(raw), &job) != nil || job.Status != jobs.StatusPending {
+			continue
+		}
+		for _, depID := range job.Dependencies {
+			if depID == parentID {
+				dependents = append(dependents, &job)
+				break
+			}
+		}
+	}
+	return dependents, nil
+}
+
+func (s *RedisStore) dependenciesComplete(ctx context.Context, ids []string) (bool, error) {
+	deps, err := s.GetByIDs(ctx, ids)
+	if err != nil {
+		return false, err
+	}
+	if len(deps) != len(ids) {
+		return false, nil
+	}
+	for _, dep := range deps {
+		if dep.Status != jobs.StatusCompleted {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (s *RedisStore) GetQueueLengths(ctx context.Context) (map[string]map[string]int64, error) {

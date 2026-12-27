@@ -136,6 +136,17 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 		if middleware.IsClientTenant(ctxTenant) {
 			jobTenant = ctxTenant
 		}
+		if len(req.Dependencies) > 0 {
+			deps, err := s.store.GetByIDs(ctx, req.Dependencies)
+			if err != nil || len(deps) != len(req.Dependencies) {
+				return nil, apperr.NewInvalidArgument("one or more dependency job IDs not found")
+			}
+			for _, dep := range deps {
+				if dep.TenantID != jobTenant {
+					return nil, apperr.NewForbidden("dependency belongs to another tenant")
+				}
+			}
+		}
 
 		maxR := req.MaxRetries
 		if maxR == 0 {
@@ -243,6 +254,9 @@ func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[
 		}
 		// We DO NOT reject if they aren't completed yet. This allows enqueuing a full DAG at once.
 		for _, dep := range deps {
+			if dep.TenantID != tenantID {
+				return nil, apperr.NewForbidden("dependency belongs to another tenant")
+			}
 			if dep.Status != jobs.StatusCompleted {
 				allMet = false
 				break
@@ -365,6 +379,22 @@ func (s *JobService) Enqueue(ctx context.Context, job *jobs.Job) error {
 	return s.queue.Enqueue(ctx, job)
 }
 
+func (s *JobService) dependenciesComplete(ctx context.Context, ids []string) (bool, error) {
+	deps, err := s.store.GetByIDs(ctx, ids)
+	if err != nil {
+		return false, err
+	}
+	if len(deps) != len(ids) {
+		return false, nil
+	}
+	for _, dep := range deps {
+		if dep.Status != jobs.StatusCompleted {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // ReconcilePendingDeliveries repairs records saved before queue delivery failed
 // or its acknowledgement was lost. RedisQueue.Enqueue is idempotent for jobs
 // already waiting in a priority list or the delayed set.
@@ -382,18 +412,8 @@ func (s *JobService) ReconcilePendingDeliveries(ctx context.Context) (int, error
 				continue
 			}
 			if len(j.Dependencies) > 0 {
-				deps, err := s.store.GetByIDs(ctx, j.Dependencies)
-				if err != nil || len(deps) != len(j.Dependencies) {
-					continue
-				}
-				ready := true
-				for _, dep := range deps {
-					if dep.Status != jobs.StatusCompleted {
-						ready = false
-						break
-					}
-				}
-				if !ready {
+				ready, err := s.dependenciesComplete(ctx, j.Dependencies)
+				if err != nil || !ready {
 					continue
 				}
 			}
@@ -517,8 +537,14 @@ func (s *JobService) UpdateJobResult(ctx context.Context, jobID string, status j
 	// ── DAG Promotion ─────────────────────────────────────────────────────────
 	if status == jobs.StatusCompleted {
 		dependentJobs, err := s.store.GetDependentJobs(ctx, jobID)
-		if err == nil && len(dependentJobs) > 0 {
+		if err != nil {
+			s.logger.Error("failed to find dependent jobs", "job_id", jobID, "error", err)
+		} else if len(dependentJobs) > 0 {
 			for _, dJob := range dependentJobs {
+				ready, err := s.dependenciesComplete(ctx, dJob.Dependencies)
+				if err != nil || !ready || dJob.Paused || dJob.RunAt.After(time.Now()) {
+					continue
+				}
 				if err := s.queue.Enqueue(ctx, dJob); err != nil {
 					s.logger.Error("failed to enqueue dependent job", "job_id", dJob.ID, "error", err)
 				} else {
@@ -935,22 +961,13 @@ func (s *JobService) PromoteReadyDAGJobs(ctx context.Context) (int64, error) {
 	}
 	var count int64
 	for _, j := range jobs {
-		// Only enqueue if it's not already in Redis (checked implicitly by Redis logic or safe to double-push if deduped by ID)
-		// Wait, Redis Enqueue might just overwrite. But if it's already in pending, ZAdd might update score, LPUSH might duplicate if not careful.
-		// However, it's only retrieved if it's in Postgres 'pending'. When popped by worker, it stays pending?
-		// No, when popped by worker it becomes 'processing'.
-		// What if it's in Redis queue right now? Postgres says 'pending'.
-		// We could add a status like 'queued' but our system uses 'pending' for both.
-		// So we must be careful not to push multiple times.
-		// Wait! s.store.GetReadyDAGJobs gets 'pending' jobs. Any 'pending' job with met dependencies SHOULD be in Redis.
-		// We can safely Enqueue it. Redis deduplication or idempotent processing handles the rest, OR we can just let it be.
-		// Actually, Redis Queue doesn't natively deduplicate pending queue (it's a List or Zset).
-		// Wait, for delayed jobs it's ZSET (deduped). For ready jobs it's LIST (NOT deduped)!
-		// If we push it 5 times, it gets processed 5 times? No, the postgres UpdateStatus to 'processing' uses `WHERE status = 'pending'`.
-		// The 2nd pop will fail to UpdateStatus and be ignored! So it's safe.
-		if err := s.queue.Enqueue(ctx, j); err == nil {
-			count++
+		if j.Paused || j.RunAt.After(time.Now()) {
+			continue
 		}
+		if err := s.queue.Enqueue(ctx, j); err != nil {
+			return count, fmt.Errorf("promote dependent job %s: %w", j.ID, err)
+		}
+		count++
 	}
 	return count, nil
 }

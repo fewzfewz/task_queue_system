@@ -234,6 +234,20 @@ func TestCreateJob_InvalidType(t *testing.T) {
 	}
 }
 
+func TestCreateJob_RejectsCrossTenantDependency(t *testing.T) {
+	store := models.NewInMemoryStore()
+	parent := jobs.NewJob("email", nil, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-b")
+	if err := store.Save(context.Background(), parent); err != nil {
+		t.Fatal(err)
+	}
+	svc := newService(&mockQueue{}, store)
+	ctx := context.WithValue(context.Background(), middleware.ContextKeyTenantID, "tenant-a")
+	_, err := svc.CreateJob(ctx, "email", map[string]interface{}{"to": "a@b.com"}, nil, "medium", 3, "", "", "", "", "", 60, 1, "", nil, "", []string{parent.ID}, "", 0)
+	if err == nil || !errors.IsCode(err, errors.CodePermissionDenied) {
+		t.Fatalf("expected cross-tenant dependency to be rejected, got %v", err)
+	}
+}
+
 func TestCreateJob_RateLimited(t *testing.T) {
 	store := models.NewInMemoryStore()
 	q := &mockQueue{

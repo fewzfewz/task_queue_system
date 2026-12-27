@@ -111,6 +111,42 @@ func TestRedisStoreListJobsAndQueueLengths(t *testing.T) {
 	}
 }
 
+func TestRedisStoreDependentJobsBecomeReadyAfterParentsComplete(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+	store := NewRedisStore(rdb)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	parentA := &jobs.Job{ID: "parent-a", TenantID: "tenant-a", Type: "email", Status: jobs.StatusPending, CreatedAt: now}
+	parentB := &jobs.Job{ID: "parent-b", TenantID: "tenant-a", Type: "email", Status: jobs.StatusPending, CreatedAt: now}
+	child := &jobs.Job{ID: "child", TenantID: "tenant-a", Type: "email", Status: jobs.StatusPending, Dependencies: []string{parentA.ID, parentB.ID}, CreatedAt: now, RunAt: now}
+	for _, job := range []*jobs.Job{parentA, parentB, child} {
+		if err := store.Save(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dependents, err := store.GetDependentJobs(ctx, parentA.ID)
+	if err != nil || len(dependents) != 1 || dependents[0].ID != child.ID {
+		t.Fatalf("expected child of parent-a, got %v, error %v", dependents, err)
+	}
+	if err := store.UpdateStatus(ctx, parentA.ID, jobs.StatusCompleted, ""); err != nil {
+		t.Fatal(err)
+	}
+	ready, err := store.GetReadyDAGJobs(ctx, 10)
+	if err != nil || len(ready) != 0 {
+		t.Fatalf("child should wait for both parents, got %v, error %v", ready, err)
+	}
+	if err := store.UpdateStatus(ctx, parentB.ID, jobs.StatusCompleted, ""); err != nil {
+		t.Fatal(err)
+	}
+	ready, err = store.GetReadyDAGJobs(ctx, 10)
+	if err != nil || len(ready) != 1 || ready[0].ID != child.ID {
+		t.Fatalf("expected ready child, got %v, error %v", ready, err)
+	}
+}
+
 func TestRedisStore_IsDedupKeyTaken(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

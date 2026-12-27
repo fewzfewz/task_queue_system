@@ -118,6 +118,18 @@ Worker ──Dequeue()──► RedisQueue (BRPOP, weighted fair dequeue)
 
 ### Store Layer (Redis / PostgreSQL / Dual)
 
+Redis is required for queue delivery in every mode. `STORE_BACKEND=redis` is
+the default and keeps job records in Redis. `STORE_BACKEND=postgres` keeps job
+records in PostgreSQL while Redis still owns delivery. `dual` writes records to
+both stores and reads from PostgreSQL. Use the same backend setting for API,
+worker, and scheduler; switching a running deployment requires a data migration.
+
+Dependency jobs work with the Redis and PostgreSQL stores. The Redis store
+scans job records to find ready dependents, so large dependency graphs should
+use PostgreSQL. The scheduler also retries promotion after a missed completion
+event. As with other retrying queues, handlers must be safe to execute more
+than once.
+
 The `Store` interface abstracts persistence:
 
 | Method | Redis | PostgreSQL | Dual |
