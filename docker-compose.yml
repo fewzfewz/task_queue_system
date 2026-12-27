@@ -33,6 +33,9 @@ services:
       - REDIS_DB=0
       - API_KEY=secret-api-key
       - ADMIN_PASSWORD=admin123
+      - READONLY_USERNAME=viewer
+      - READONLY_PASSWORD=viewer123
+      - DEMO_LOGIN_ENABLED=true
       - WORKER_ADDR=worker:8081
       - STORE_BACKEND=redis
     depends_on:

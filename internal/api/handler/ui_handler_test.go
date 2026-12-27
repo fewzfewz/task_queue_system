@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,6 +60,35 @@ func TestLoginPageInlineScriptSyntax(t *testing.T) {
 	out, err := exec.Command("node", "--check", path).CombinedOutput()
 	if err != nil {
 		t.Fatalf("login page script syntax error: %v\n%s", err, out)
+	}
+}
+
+func TestLoginPageDemoCardsOnlyForLocalAccounts(t *testing.T) {
+	h, _ := newSessionHandler(5)
+	h.SetReadonlyCredentials("viewer", "viewer123")
+	req := httptest.NewRequest(http.MethodGet, "/login", nil)
+
+	t.Setenv("DEMO_LOGIN_ENABLED", "false")
+	plain := httptest.NewRecorder()
+	h.ServeLoginPage(plain, req)
+	if strings.Contains(plain.Body.String(), `data-demo-user="`) || strings.Contains(plain.Body.String(), "viewer123") {
+		t.Fatal("demo credentials appeared when demo login is disabled")
+	}
+
+	t.Setenv("DEMO_LOGIN_ENABLED", "true")
+	demo := httptest.NewRecorder()
+	h.ServeLoginPage(demo, req)
+	for _, expected := range []string{`data-demo-user="admin"`, `data-demo-user="viewer"`, `href="/client/register"`} {
+		if !strings.Contains(demo.Body.String(), expected) {
+			t.Fatalf("demo login page missing %q", expected)
+		}
+	}
+
+	h.SetReadonlyCredentials("viewer", "different-password")
+	changed := httptest.NewRecorder()
+	h.ServeLoginPage(changed, req)
+	if strings.Contains(changed.Body.String(), `data-demo-user="`) {
+		t.Fatal("demo cards appeared for non-demo account credentials")
 	}
 }
 

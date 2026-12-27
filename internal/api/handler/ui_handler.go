@@ -3,6 +3,8 @@ package handler
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"strings"
 )
 
 // ServeAppUI renders the general operator UI for the queue system. The page
@@ -15,8 +17,21 @@ func (h *JobHandler) ServeAppUI(w http.ResponseWriter, r *http.Request) {
 // ServeLoginPage renders the standalone login page.
 func (h *JobHandler) ServeLoginPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
-	fmt.Fprint(w, loginPageHTML)
+	page := loginPageHTML
+	if os.Getenv("DEMO_LOGIN_ENABLED") == "true" && h.adminUsername == "admin" && h.adminPassword == "admin123" && h.readonlyUsername == "viewer" && h.readonlyPassword == "viewer123" {
+		page = strings.Replace(page, "<!-- DEMO_LOGIN_CARDS -->", demoLoginCardsHTML, 1)
+	}
+	fmt.Fprint(w, page)
 }
+
+const demoLoginCardsHTML = `<div class="demo-section">
+      <div class="demo-heading">Local demo accounts</div>
+      <div class="demo-grid">
+        <button type="button" class="demo-role" data-demo-user="admin" data-demo-pass="admin123"><i class="fas fa-user-shield"></i><strong>Admin</strong><small>Manage jobs and settings</small></button>
+        <button type="button" class="demo-role" data-demo-user="viewer" data-demo-pass="viewer123"><i class="fas fa-eye"></i><strong>Viewer</strong><small>Read-only dashboard</small></button>
+      </div>
+      <a class="demo-tenant" href="/client/register"><i class="fas fa-building"></i> Create a tenant account <i class="fas fa-arrow-right"></i></a>
+    </div>`
 
 const appHTML = `<!DOCTYPE html>
 <html lang="en">
@@ -1824,7 +1839,7 @@ const loginPageHTML = `<!DOCTYPE html>
     @keyframes slideUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
     .login-card {
       background:var(--surface); border:1px solid var(--border);
-      border-radius:24px; padding:48px 40px; width:400px; max-width:90vw;
+      border-radius:24px; padding:42px 40px; width:440px; max-width:90vw;
       box-shadow:0 25px 80px rgba(0,0,0,.5); animation:fadeIn .5s ease;
     }
     .login-card .logo {
@@ -1848,6 +1863,17 @@ const loginPageHTML = `<!DOCTYPE html>
     }
     .login-card button:hover { opacity:.9; }
     .login-card button:disabled { opacity:.5; cursor:not-allowed; }
+    .demo-section { border-top:1px solid var(--border); margin-top:22px; padding-top:20px; }
+    .demo-heading { color:var(--muted); font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; margin-bottom:10px; }
+    .demo-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .login-card .demo-role { display:flex; flex-direction:column; align-items:flex-start; gap:5px; text-align:left; padding:14px; border:1px solid var(--border); background:var(--bg2); }
+    .login-card .demo-role:hover, .demo-tenant:hover { border-color:var(--accent2); background:var(--surface2); }
+    .demo-role i { color:var(--accent2); font-size:17px; }
+    .demo-role strong { font-size:13px; }
+    .demo-role small { color:var(--muted); font-size:11px; font-weight:400; line-height:1.35; }
+    .demo-tenant { display:flex; align-items:center; gap:9px; margin-top:10px; padding:11px 14px; border:1px solid var(--border); border-radius:12px; color:var(--text); text-decoration:none; font-size:12px; }
+    .demo-tenant .fa-arrow-right { margin-left:auto; color:var(--accent2); }
+    @media(max-width:440px) { .login-card { padding:32px 24px; } .demo-grid { grid-template-columns:1fr; } }
     .login-card .error { color:var(--bad); font-size:13px; margin-top:8px; display:none; }
     .login-card .info { text-align:center; margin-top:12px; font-size:12px; color:var(--muted2); }
     .login-card .spinner { display:none; width:18px; height:18px; border:2px solid rgba(255,255,255,.3);
@@ -1865,6 +1891,7 @@ const loginPageHTML = `<!DOCTYPE html>
     <input id="login-pass" type="password" placeholder="Password" autocomplete="current-password" />
     <button id="login-btn">Sign In</button>
     <div id="login-error" class="error">Invalid credentials</div>
+    <!-- DEMO_LOGIN_CARDS -->
     <div style="margin-top:18px;text-align:center;font-size:13px;color:var(--muted)">
       Client tenant? <a href="/client/login" style="color:var(--accent);text-decoration:none;font-weight:600">Sign in with API Key &rarr;</a>
     </div>
@@ -1876,7 +1903,7 @@ const loginPageHTML = `<!DOCTYPE html>
         if (res.ok) {
           const data = await res.json();
           if (data && data.authenticated) {
-            window.location.href = (data.role === "viewer") ? "/" : "/ui";
+            window.location.href = "/ui";
           }
         }
       }catch(e){}
@@ -1899,7 +1926,7 @@ const loginPageHTML = `<!DOCTYPE html>
         });
         if(res.ok){
           const data=await res.json().catch(function(){return {};});
-          window.location.href=(data&&data.role==='viewer')?'/':'/ui';
+          window.location.href='/ui';
         }else{
           const data=await res.json().catch(function(){return {};});
           err.style.display='block';
@@ -1914,6 +1941,13 @@ const loginPageHTML = `<!DOCTYPE html>
       if(e.key==='Enter')login();
     });
     document.getElementById('login-btn').addEventListener('click',function(e){e.preventDefault();login();});
+    document.querySelectorAll('[data-demo-user]').forEach(function(card){
+      card.addEventListener('click',function(){
+        document.getElementById('login-user').value=card.dataset.demoUser;
+        document.getElementById('login-pass').value=card.dataset.demoPass;
+        login();
+      });
+    });
   </script>
 </body>
 </html>`

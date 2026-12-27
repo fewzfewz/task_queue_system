@@ -110,6 +110,7 @@ Redis is the queue broker and also stores queue state, worker heartbeats, proces
 | `HTTP_ALLOWED_HOSTS` | empty | Comma separated exact hostnames for outbound HTTP jobs, including external workers |
 | `READONLY_USERNAME` | `` | Optional viewer-only UI login |
 | `READONLY_PASSWORD` | `` | Password for the viewer login |
+| `DEMO_LOGIN_ENABLED` | `false` | Show local demo account cards when the configured credentials match the demo accounts |
 | `SESSION_TTL_SECONDS` | `28800` | Operator UI session lifetime (seconds) |
 | `LOGIN_RATE_LIMIT` | `5` | Login attempts per IP per minute |
 | `REGISTER_RATE_LIMIT` | `10` | Client registration attempts per IP per minute |
@@ -399,6 +400,7 @@ curl http://localhost:8080/workers -H "X-API-Key: secret-api-key"
 ## Admin vs View-Only Roles
 
 - Sessions are granted a role: `admin` (from `ADMIN_USERNAME`/`ADMIN_PASSWORD`) or `readonly` (from `READONLY_USERNAME`/`READONLY_PASSWORD`, optional).
+- The local Compose setups enable one-click demo cards on `/login` for `admin` and `viewer`; the tenant card opens registration. Demo cards are hidden unless `DEMO_LOGIN_ENABLED=true` and the configured accounts match the local demo credentials.
 - Read endpoints (jobs, stats, workers, DLQ GET, SSE, circuit-breaker status) are available to any authenticated session.
 - Mutating endpoints (job control, DLQ replay/purge, webhooks, circuit-breaker reset) require the `admin` role plus a valid CSRF token.
 - API-key requests bypass role checks — the `X-API-Key` header is the privileged machine identity, so keep it out of browsers.

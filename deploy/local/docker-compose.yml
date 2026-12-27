@@ -20,6 +20,9 @@ services:
       WORKER_ADDR: worker:8081
       ADMIN_USERNAME: admin
       ADMIN_PASSWORD: admin123
+      READONLY_USERNAME: viewer
+      READONLY_PASSWORD: viewer123
+      DEMO_LOGIN_ENABLED: "true"
     ports:
       - "8080:8080"
     depends_on:
