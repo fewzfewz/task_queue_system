@@ -184,12 +184,26 @@ class TaskQueueWorker:
             "dispatch_token": self.dispatch_token,
         })
 
-    def start(self):
-        """Start the HTTP server to listen for incoming jobs from the Go engine."""
+    def create_server(self):
+        """Build the HTTP server used for dispatch and health probes."""
         handlers = self.handlers
         dispatch_token = self.dispatch_token
 
         class RequestHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if dispatch_token and not hmac.compare_digest(
+                    self.headers.get("X-Task-Queue-Dispatch-Token", ""), dispatch_token
+                ):
+                    self.send_error(401, "Invalid dispatch token")
+                    return
+                if urllib.parse.urlsplit(self.path).path.strip("/") not in handlers:
+                    self.send_error(404, "No handler registered for this job type")
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"status":"ok"}')
+
             def do_POST(self):
                 if dispatch_token and not hmac.compare_digest(
                     self.headers.get("X-Task-Queue-Dispatch-Token", ""), dispatch_token
@@ -207,7 +221,7 @@ class TaskQueueWorker:
                     return
 
                 # In this simple model, the URL path determines the job type
-                job_type = self.path.strip("/")
+                job_type = urllib.parse.urlsplit(self.path).path.strip("/")
                 handler = handlers.get(job_type)
 
                 if not handler:
@@ -233,7 +247,11 @@ class TaskQueueWorker:
                     self.end_headers()
                     self.wfile.write(json.dumps({"error": str(e)}).encode('utf-8'))
 
-        server = HTTPServer(('', self.port), RequestHandler)
+        return HTTPServer(('', self.port), RequestHandler)
+
+    def start(self):
+        """Start the HTTP server to listen for incoming jobs from the Go engine."""
+        server = self.create_server()
         logging.info(f"Python Task Queue Worker listening on port {self.port}...")
         try:
             server.serve_forever()

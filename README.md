@@ -51,6 +51,7 @@ Redis is the queue broker and also stores queue state, worker heartbeats, proces
 - `POST /api/v1/register` — register a tenant and receive a one-time API key
 - `GET /api/v1/client/me` — return the authenticated client's tenant ID
 - `GET /api/v1/clients` — list registered tenants (operator)
+- `GET /api/v1/operator/external-workers/health` — external worker probes and recent dispatch failure rates (operator)
 - `DELETE /api/v1/clients/{tenant_id}` — revoke a tenant API key (operator)
 - `POST /api/v1/clients/{tenant_id}/rotate` — rotate a tenant API key (operator)
 - `GET /api/v1/job-types` — list registered job types

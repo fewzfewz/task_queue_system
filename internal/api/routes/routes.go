@@ -116,6 +116,7 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 
 	operatorRead("GET /api/v1/clients", h.ListClients)
 	operatorRead("GET /api/v1/audit-logs", h.ListAuditLogs)
+	operatorRead("GET /api/v1/operator/external-workers/health", h.ListExternalWorkerHealth)
 	operatorRead("GET /api/v1/operator/paused-queues", h.GetPausedQueues)
 
 	clientWrite("POST /jobs", h.CreateJob)

@@ -771,6 +771,17 @@ const appHTML = `<!DOCTYPE html>
               <tbody id="jt-body"><tr><td colspan="6"><div class="state-box empty"><i class="fas fa-tags"></i> No job types loaded yet.</div></td></tr></tbody>
             </table>
           </div>
+          <div class="section-card">
+            <div class="section-title" style="display:flex;justify-content:space-between;align-items:center">
+              <span><i class="fas fa-heart-pulse"></i> External Worker Health</span>
+              <button class="btn-secondary btn-sm" onclick="loadExternalHealth()">Refresh</button>
+            </div>
+            <p style="font-size:12px;color:var(--muted);margin-bottom:12px">Probes run from a Go worker every 30 seconds. Failure rate covers the last 50 dispatches, excluding probes. Unknown means no recent probe; unverified means the endpoint does not support GET health checks.</p>
+            <div style="overflow-x:auto"><table>
+              <thead><tr><th>Job type</th><th>Health</th><th>Last check</th><th>Latency</th><th>Recent failures</th><th>Last error</th></tr></thead>
+              <tbody id="external-health-body"><tr><td colspan="6"><div class="state-box empty">No external workers loaded yet.</div></td></tr></tbody>
+            </table></div>
+          </div>
         </div>
 
       </div>
@@ -1617,6 +1628,7 @@ const appHTML = `<!DOCTYPE html>
     async function loadJobTypes() {
       const body=document.getElementById('jt-body');
       body.innerHTML='<tr><td colspan="6">'+stateLoading('Loading job types…')+'</td></tr>';
+      loadExternalHealth();
       const out=await api(API_BASE+'/job-types');
       const list=(out&&out.job_types)||[];
       adminJobTypeRegistry = {};
@@ -1638,6 +1650,24 @@ const appHTML = `<!DOCTYPE html>
         '<td>'+(jt.built_in?'<span class="pill good">yes</span>':'<span class="pill">custom</span>')+'</td>'+
         '<td>'+(jt.built_in?'':'<button class="btn-secondary btn-sm" onclick="editJobTypeLimit(\''+esc(jt.name)+'\', '+(jt.concurrency_limit||0)+')" style="margin-right:6px" title="Set limit"><i class="fas fa-edit"></i></button><button class="btn-danger btn-sm" onclick="deleteJobType(\''+esc(jt.name)+'\')"><i class="fas fa-trash"></i></button>')+'</td>'+
         '</tr>').join('');
+    }
+    async function loadExternalHealth() {
+      const body=document.getElementById('external-health-body');
+      body.innerHTML='<tr><td colspan="6">'+stateLoading('Checking external workers…')+'</td></tr>';
+      const out=await api(API_BASE+'/operator/external-workers/health');
+      if(!out||!out._ok){body.innerHTML='<tr><td colspan="6">'+stateError((out&&out._error)||'Health unavailable')+'</td></tr>';return;}
+      const workers=out.workers||[];
+      if(!workers.length){body.innerHTML='<tr><td colspan="6">'+stateEmpty('fa-heart-pulse','No external workers registered.')+'</td></tr>';return;}
+      body.innerHTML=workers.map(w=>{
+        const pill={up:'good',down:'bad',unverified:'warn',unknown:'info'}[w.status]||'info';
+        const checked=w.checked_at ? new Date(w.checked_at).toLocaleString() : 'Never';
+        const attempts=Number(w.recent_attempts)||0;
+        const failures=Number(w.recent_failures)||0;
+        const rate=attempts ? Math.round((Number(w.failure_rate)||0)*100)+'%' : '—';
+        return '<tr><td>'+esc(w.name)+'</td><td><span class="pill '+pill+'">'+esc(w.status)+'</span></td>'+
+          '<td>'+esc(checked)+'</td><td>'+(w.checked_at?esc(w.latency_ms)+' ms':'—')+'</td>'+
+          '<td>'+failures+'/'+attempts+' ('+rate+')</td><td style="max-width:320px;word-break:break-word">'+esc(w.last_error||'—')+'</td></tr>';
+      }).join('');
     }
     async function createJobType() {
       const body={

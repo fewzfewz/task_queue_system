@@ -30,7 +30,7 @@ export class TaskQueueWorker {
 
     public start() {
         const server = http.createServer((req, res) => {
-            if (req.method === 'POST') {
+            if (req.method === 'POST' || req.method === 'GET') {
                 if (this.dispatchToken) {
                     const received = req.headers['x-task-queue-dispatch-token'];
                     const actual = Buffer.from(typeof received === 'string' ? received : '');
@@ -41,6 +41,17 @@ export class TaskQueueWorker {
                         return;
                     }
                 }
+                const jobType = req.url ? req.url.split('?')[0].replace(/^\//, '') : '';
+                if (req.method === 'GET') {
+                    if (!this.handlers.has(jobType)) {
+                        res.writeHead(404);
+                        res.end('No handler registered for this job type');
+                        return;
+                    }
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ status: 'ok' }));
+                    return;
+                }
                 let body = '';
                 req.on('data', chunk => {
                     body += chunk.toString();
@@ -48,8 +59,6 @@ export class TaskQueueWorker {
                 
                 req.on('end', async () => {
                     const jobId = req.headers['x-task-queue-job-id'] || 'unknown';
-                    const jobType = req.url ? req.url.replace(/^\//, '') : '';
-                    
                     const handler = this.handlers.get(jobType);
                     if (!handler) {
                         res.writeHead(404);

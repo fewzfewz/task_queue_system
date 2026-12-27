@@ -95,10 +95,12 @@ func (je *JobExecutor) Execute(ctx context.Context, job *jobs.Job) (res interfac
 	// Fetch plugin from registry using job.Type (or resolve via job type store).
 	p, err := je.registry.Get(job.Type)
 	dispatchJob := job
+	externalType := ""
 	if err != nil && je.jobTypeStore != nil {
 		if jt, lookupErr := je.jobTypeStore.GetByName(ctx, job.Type); lookupErr == nil {
 			p, err = je.registry.Get(jt.Handler)
 			if err == nil && jt.EndpointURL != "" {
+				externalType = jt.Name
 				copy := *job
 				copy.Payload = map[string]interface{}{
 					"url":     jt.EndpointURL,
@@ -115,6 +117,7 @@ func (je *JobExecutor) Execute(ctx context.Context, job *jobs.Job) (res interfac
 	}
 
 	// ── Build Middleware Chain ──────────────────────────────────────────────
+	didDispatch := false
 	finalHandler := func(ctx context.Context, job *jobs.Job) (interface{}, error) {
 		// ── Fault Isolation: Recover from Panics ────────────────────────────────
 		var panicErr error
@@ -131,6 +134,7 @@ func (je *JobExecutor) Execute(ctx context.Context, job *jobs.Job) (res interfac
 					)
 				}
 			}()
+			didDispatch = true
 			result, err = p.Execute(ctx, dispatchJob)
 		}()
 		if panicErr != nil {
@@ -141,6 +145,13 @@ func (je *JobExecutor) Execute(ctx context.Context, job *jobs.Job) (res interfac
 
 	chain := plugin.BuildChain(je.middlewares, finalHandler)
 	res, err = chain(ctx, job)
+	if externalType != "" && didDispatch {
+		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		if recordErr := je.jobTypeStore.RecordDispatch(recordCtx, externalType, err == nil); recordErr != nil {
+			je.logger.Warn("failed to record external dispatch", "job_type", externalType, "error", recordErr)
+		}
+		cancel()
+	}
 
 	if err != nil {
 		je.circuitBreaker.RecordFailure(job.Type, err)

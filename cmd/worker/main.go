@@ -10,13 +10,12 @@ import (
 	"syscall"
 	"time"
 
-
 	"task-queue-system/internal/config"
-	"task-queue-system/internal/redisutil"
 	"task-queue-system/internal/health"
 	"task-queue-system/internal/jobtypes"
 	"task-queue-system/internal/logger"
 	redisqueue "task-queue-system/internal/queue/redis"
+	"task-queue-system/internal/redisutil"
 	"task-queue-system/internal/service"
 	"task-queue-system/internal/storage"
 	"task-queue-system/internal/tracing"
@@ -135,6 +134,12 @@ func main() {
 	webhookCtx, cancelWebhooks := context.WithCancel(context.Background())
 	dispatcher := webhooks.NewDispatcher(redisClient, log)
 	go dispatcher.Start(webhookCtx)
+	healthCtx, cancelHealth := context.WithCancel(context.Background())
+	healthDone := make(chan struct{})
+	go func() {
+		defer close(healthDone)
+		jobExec.MonitorExternalHealth(healthCtx, instanceID)
+	}()
 
 	// ── 9. Start Processing with Graceful Shutdown ────────────────────────────
 	// Start is non-blocking. It spins up the goroutines.
@@ -207,6 +212,12 @@ func main() {
 	// after finishing their current in-flight job, and blocks until they finish.
 	// The pool has already been drained by shutdownCoordinator.Wait().
 	cancelWebhooks()
+	cancelHealth()
+	select {
+	case <-healthDone:
+	case <-time.After(6 * time.Second):
+		log.Warn("external health monitor did not stop before shutdown")
+	}
 
 	// Clean up connections
 	_ = redisClient.Close()

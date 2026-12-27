@@ -45,6 +45,9 @@ jobs:
       - name: Run tests with coverage
         run: go test -count=1 -race -shuffle=on -coverprofile=coverage.out -covermode=atomic ./internal/... ./test/... ./cmd/...
 
+      - name: Test Python worker SDK
+        run: python3 -m unittest discover -s sdk/python -p 'test_*.py'
+
       - name: Upload coverage
         uses: codecov/codecov-action@v5
         with:

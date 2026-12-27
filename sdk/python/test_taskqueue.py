@@ -1,5 +1,7 @@
 import json
 import threading
+import urllib.request
+import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import unittest
 import taskqueue
@@ -172,6 +174,28 @@ class TestTaskQueueClient(unittest.TestCase):
         self.assertEqual(sent["api_key"], "operator-key")
         self.assertEqual(sent["data"]["endpoint_url"], "http://worker:5050/ml_inference")
         self.assertEqual(sent["data"]["dispatch_token"], "private-token")
+
+    def test_external_worker_health_requires_token_and_registered_path(self):
+        worker = taskqueue.TaskQueueWorker(port=0, dispatch_token="private-token")
+        worker.register_handler("ml_inference", lambda payload: payload)
+        server = worker.create_server()
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base_url = f"http://127.0.0.1:{server.server_port}"
+            request = urllib.request.Request(base_url + "/ml_inference", headers={"X-Task-Queue-Dispatch-Token": "private-token"})
+            with urllib.request.urlopen(request) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.load(response), {"status": "ok"})
+            for path, token, expected in [("/ml_inference", "wrong", 401), ("/missing", "private-token", 404)]:
+                request = urllib.request.Request(base_url + path, headers={"X-Task-Queue-Dispatch-Token": token})
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    urllib.request.urlopen(request)
+                self.assertEqual(error.exception.code, expected)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
 
 
 if __name__ == "__main__":

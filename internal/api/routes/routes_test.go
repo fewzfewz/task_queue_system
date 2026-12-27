@@ -9,8 +9,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 
 	"task-queue-system/internal/config"
+	"task-queue-system/internal/jobtypes"
 	"task-queue-system/internal/queue"
 	"task-queue-system/internal/storage/models"
 )
@@ -62,6 +67,27 @@ func TestNewRouter_RegistersRoutes(t *testing.T) {
 	}
 }
 
+func TestOperatorExternalHealthEndpointRedactsDispatchSettings(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+	registry := jobtypes.NewStore(redis.NewClient(&redis.Options{Addr: mr.Addr()}))
+	ctx := context.Background()
+	if _, err := registry.CreateWithEndpoint(ctx, "ml_inference", "", "http", "", 0, "http://private-worker:5000/ml_inference", "private-token"); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.RecordProbe(ctx, "ml_inference", "up", 10*time.Millisecond, nil); err != nil {
+		t.Fatal(err)
+	}
+	router := NewRouter(queue.NewMockQueue(), models.NewInMemoryStore(), slog.Default(), testConfig(), nil, registry)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/operator/external-workers/health", nil)
+	req.Header.Set("X-API-Key", "test-api-key")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"up"`) || strings.Contains(rec.Body.String(), "private-worker") || strings.Contains(rec.Body.String(), "private-token") {
+		t.Fatalf("unexpected health response: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestNewRouter_DataEndpointsRequireAuth(t *testing.T) {
 	store := models.NewInMemoryStore()
 	mq := queue.NewMockQueue()
@@ -84,6 +110,7 @@ func TestNewRouter_DataEndpointsRequireAuth(t *testing.T) {
 		{"POST", "/jobs/job-1/cancel"},
 		{"POST", "/api/v1/circuit-breakers/reset/email"},
 		{"GET", "/api/v1/circuit-breakers"},
+		{"GET", "/api/v1/operator/external-workers/health"},
 	}
 
 	for _, tt := range dlqTests {
@@ -226,6 +253,7 @@ func TestNewRouter_TenantBlockedFromOperatorEndpoints(t *testing.T) {
 		{"POST", "/api/v1/operator/queue/email/pause", ""},
 		{"POST", "/api/v1/operator/queue/email/resume", ""},
 		{"GET", "/api/v1/operator/paused-queues", ""},
+		{"GET", "/api/v1/operator/external-workers/health", ""},
 		{"POST", "/api/v1/job-types", `{"name":"custom","description":"test"}`},
 		{"DELETE", "/api/v1/job-types/custom", ""},
 		{"GET", "/api/v1/clients", ""},

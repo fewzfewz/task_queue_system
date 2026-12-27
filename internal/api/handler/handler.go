@@ -1237,6 +1237,20 @@ func (h *JobHandler) BulkPurgeDLQ(w http.ResponseWriter, r *http.Request) {
 
 // ── Job Types ─────────────────────────────────────────────────────────────────
 
+// ListExternalWorkerHealth reports probes and recent dispatch outcomes to operators.
+func (h *JobHandler) ListExternalWorkerHealth(w http.ResponseWriter, r *http.Request) {
+	if h.jobTypeStore == nil {
+		h.writeError(w, http.StatusServiceUnavailable, apperr.CodeInternal, "job type registry not configured")
+		return
+	}
+	health, err := h.jobTypeStore.ListExternalHealth(r.Context())
+	if err != nil {
+		h.writeAppError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, map[string]interface{}{"workers": health})
+}
+
 // ListJobTypes handles GET /api/v1/job-types.
 func (h *JobHandler) ListJobTypes(w http.ResponseWriter, r *http.Request) {
 	if h.jobTypeStore == nil {

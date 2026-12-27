@@ -175,7 +175,13 @@ func (s *Store) Delete(ctx context.Context, name string) error {
 			return fmt.Errorf("cannot delete built-in job type %q", name)
 		}
 	}
-	return s.redis.HDel(ctx, storeKey, name).Err()
+	if err := s.redis.HDel(ctx, storeKey, name).Err(); err != nil {
+		return err
+	}
+	if err := s.redis.HDel(ctx, healthKey, name).Err(); err != nil {
+		return err
+	}
+	return s.redis.Del(ctx, recentRunsKey(name)).Err()
 }
 
 // HandlerFor returns the worker plugin name for a job type, or empty if unknown.

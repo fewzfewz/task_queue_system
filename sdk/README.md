@@ -64,6 +64,11 @@ registration stores the URL and token in the job type registry. A tenant client
 can then submit `{"type":"ml_inference","payload":{"text":"hello"}}`
 through `POST /jobs`; the Go worker POSTs the payload to the registered URL.
 The external worker verifies the dispatch token before running the handler.
+The Go worker also sends an authenticated `GET` to the registered path every
+30 seconds. The Python and TypeScript worker SDKs answer `200` for a registered
+handler without executing it. Custom external services should do the same.
+Operators can inspect reachability and the last 50 real dispatch results in
+the Job Types page or at `GET /api/v1/operator/external-workers/health`.
 Repeating registration with the same URL and token is safe. Changing either
 requires an operator to delete the old type before registering the replacement.
 
