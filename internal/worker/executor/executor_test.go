@@ -3,11 +3,14 @@ package executor
 import (
 	"context"
 	"errors"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"log/slog"
 	"testing"
 	"time"
 
 	"task-queue-system/internal/jobs"
+	"task-queue-system/internal/jobtypes"
 	"task-queue-system/internal/worker/plugin"
 )
 
@@ -39,6 +42,34 @@ func TestJobExecutor_Execute_Success(t *testing.T) {
 	}
 	if result != "done" {
 		t.Fatalf("expected 'done', got %v", result)
+	}
+}
+
+func TestJobExecutor_ExternalWorkerReceivesOriginalPayload(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+	store := jobtypes.NewStore(redis.NewClient(&redis.Options{Addr: mr.Addr()}))
+	if _, err := store.CreateWithEndpoint(context.Background(), "ml_inference", "", "http", "", 0, "http://worker:5000/ml_inference", "private-token"); err != nil {
+		t.Fatal(err)
+	}
+	reg := plugin.NewRegistry()
+	var received *jobs.Job
+	if err := reg.Register(&mockPlugin{jobType: "http", executeFn: func(_ context.Context, job *jobs.Job) (interface{}, error) {
+		received = job
+		return "done", nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	je := &JobExecutor{registry: reg, circuitBreaker: plugin.NewCircuitBreaker(5, 30*time.Second), logger: slog.Default(), jobTypeStore: store}
+	original := jobs.NewJob("ml_inference", map[string]interface{}{"text": "hello"}, nil, jobs.PriorityMedium, 3, zeroTime, "", 60, 1, "tenant-a")
+	if _, err := je.Execute(context.Background(), original); err != nil {
+		t.Fatal(err)
+	}
+	if received == nil || received.Payload["url"] != "http://worker:5000/ml_inference" || received.Payload["body"].(map[string]interface{})["text"] != "hello" {
+		t.Fatalf("external dispatch did not receive expected payload: %+v", received)
+	}
+	if original.Payload["url"] != nil {
+		t.Fatal("external dispatch mutated the stored job payload")
 	}
 }
 

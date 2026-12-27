@@ -52,5 +52,21 @@ See the [Go Client SDK Documentation](../pkg/tq/README.md).
 
 Execute heavy compute tasks in environments suited for them (such as running PyTorch models in Python or generating React PDFs in Node.js). The Go engine orchestrates queue pulling, retries, rate limits, and pushes payloads via HTTP.
 
+Register each external handler once with an **operator** API key. Set a strong
+`TASK_QUEUE_DISPATCH_TOKEN` on the external worker and give its reachable URL
+to `register_with_server` (Python) or `registerWithServer` (TypeScript). The
+registration stores the URL and token in the job type registry. A tenant client
+can then submit `{"type":"ml_inference","payload":{"text":"hello"}}`
+through `POST /jobs`; the Go worker POSTs the payload to the registered URL.
+The external worker verifies the dispatch token before running the handler.
+Repeating registration with the same URL and token is safe. Changing either
+requires an operator to delete the old type before registering the replacement.
+
+For the Python example, set `TASK_QUEUE_URL`, `TASK_QUEUE_WORKER_URL` (for
+example `http://python-worker:5050/ml_inference`),
+`TASK_QUEUE_ADMIN_API_KEY`, and `TASK_QUEUE_DISPATCH_TOKEN` before starting it.
+The URL must be reachable from the Go worker container, not just from your
+browser. Keep the operator key in the worker deployment's secret store.
+
 - [Python Worker SDK](./python/taskqueue.py) (`TaskQueueWorker`) - See `example_worker.py`
 - [TypeScript Worker SDK](./typescript/TaskQueueWorker.ts) (`TaskQueueWorker`) - See `example.ts`

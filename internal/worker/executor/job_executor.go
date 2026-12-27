@@ -94,9 +94,20 @@ func (je *JobExecutor) Execute(ctx context.Context, job *jobs.Job) (res interfac
 
 	// Fetch plugin from registry using job.Type (or resolve via job type store).
 	p, err := je.registry.Get(job.Type)
+	dispatchJob := job
 	if err != nil && je.jobTypeStore != nil {
-		if handler := je.jobTypeStore.HandlerFor(ctx, job.Type); handler != "" {
-			p, err = je.registry.Get(handler)
+		if jt, lookupErr := je.jobTypeStore.GetByName(ctx, job.Type); lookupErr == nil {
+			p, err = je.registry.Get(jt.Handler)
+			if err == nil && jt.EndpointURL != "" {
+				copy := *job
+				copy.Payload = map[string]interface{}{
+					"url":     jt.EndpointURL,
+					"method":  "POST",
+					"body":    job.Payload,
+					"headers": map[string]interface{}{"X-Task-Queue-Dispatch-Token": jt.DispatchToken},
+				}
+				dispatchJob = &copy
+			}
 		}
 	}
 	if err != nil {
@@ -120,7 +131,7 @@ func (je *JobExecutor) Execute(ctx context.Context, job *jobs.Job) (res interfac
 					)
 				}
 			}()
-			result, err = p.Execute(ctx, job)
+			result, err = p.Execute(ctx, dispatchJob)
 		}()
 		if panicErr != nil {
 			return nil, panicErr

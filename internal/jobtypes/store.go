@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,10 +22,12 @@ var BuiltIn = []JobType{
 
 // JobType describes a supported job type and the worker plugin that executes it.
 type JobType struct {
-	ID          string    `json:"id,omitempty"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Handler     string    `json:"handler"`
+	ID               string    `json:"id,omitempty"`
+	Name             string    `json:"name"`
+	Description      string    `json:"description"`
+	Handler          string    `json:"handler"`
+	EndpointURL      string    `json:"endpoint_url,omitempty"`
+	DispatchToken    string    `json:"dispatch_token,omitempty"`
 	PayloadHint      string    `json:"payload_hint,omitempty"`
 	BuiltIn          bool      `json:"built_in,omitempty"`
 	ConcurrencyLimit int       `json:"concurrency_limit,omitempty"`
@@ -42,11 +45,27 @@ func NewStore(rdb redis.UniversalClient) *Store {
 }
 
 func (s *Store) Create(ctx context.Context, name, description, handler, payloadHint string, limit int) (*JobType, error) {
+	return s.CreateWithEndpoint(ctx, name, description, handler, payloadHint, limit, "", "")
+}
+
+// CreateWithEndpoint registers an HTTP worker endpoint for a custom job type.
+func (s *Store) CreateWithEndpoint(ctx context.Context, name, description, handler, payloadHint string, limit int, endpointURL, dispatchToken string) (*JobType, error) {
 	if name == "" {
 		return nil, fmt.Errorf("job type name is required")
 	}
 	if handler == "" {
 		handler = "http"
+	}
+	if endpointURL != "" {
+		u, err := url.Parse(endpointURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Fragment != "" {
+			return nil, fmt.Errorf("endpoint_url must be an absolute HTTP or HTTPS URL without credentials")
+		}
+		if handler != "http" || dispatchToken == "" {
+			return nil, fmt.Errorf("external endpoints require the http handler and a dispatch_token")
+		}
+	} else if dispatchToken != "" {
+		return nil, fmt.Errorf("dispatch_token requires endpoint_url")
 	}
 	for _, b := range BuiltIn {
 		if b.Name == name {
@@ -54,26 +73,42 @@ func (s *Store) Create(ctx context.Context, name, description, handler, payloadH
 		}
 	}
 	if existing, _ := s.GetByName(ctx, name); existing != nil {
+		if endpointURL != "" && existing.EndpointURL == endpointURL && existing.DispatchToken == dispatchToken {
+			return existing, nil
+		}
 		return nil, fmt.Errorf("job type %q already exists", name)
 	}
 
 	jt := &JobType{
-		ID:          uuid.New().String(),
-		Name:        name,
-		Description: description,
-		Handler:     handler,
-		PayloadHint: payloadHint,
+		ID:               uuid.New().String(),
+		Name:             name,
+		Description:      description,
+		Handler:          handler,
+		EndpointURL:      endpointURL,
+		DispatchToken:    dispatchToken,
+		PayloadHint:      payloadHint,
 		ConcurrencyLimit: limit,
-		CreatedAt:   time.Now().UTC(),
+		CreatedAt:        time.Now().UTC(),
 	}
 	data, err := json.Marshal(jt)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.redis.HSet(ctx, storeKey, jt.Name, data).Err(); err != nil {
+	created, err := s.redis.HSetNX(ctx, storeKey, jt.Name, data).Result()
+	if err != nil {
 		return nil, err
 	}
+	if !created {
+		return nil, fmt.Errorf("job type %q already exists", name)
+	}
 	return jt, nil
+}
+
+// PublicCopy removes private dispatch settings from API responses.
+func (j JobType) PublicCopy() JobType {
+	j.EndpointURL = ""
+	j.DispatchToken = ""
+	return j
 }
 
 func (s *Store) GetByName(ctx context.Context, name string) (*JobType, error) {
@@ -86,7 +121,7 @@ func (s *Store) GetByName(ctx context.Context, name string) (*JobType, error) {
 	}
 	for _, b := range BuiltIn {
 		if b.Name == name {
-			// If it's in Redis partially (like just limits), it would be caught above. 
+			// If it's in Redis partially (like just limits), it would be caught above.
 			// Wait, if it wasn't registered, we return the default built-in.
 			return &b, nil
 		}
@@ -99,9 +134,9 @@ func (s *Store) List(ctx context.Context) ([]JobType, error) {
 	if err != nil {
 		return nil, err
 	}
-	
+
 	out := make([]JobType, 0, len(BuiltIn)+len(all))
-	
+
 	// Start with builtin
 	builtInMap := make(map[string]bool)
 	for _, b := range BuiltIn {
@@ -117,16 +152,18 @@ func (s *Store) List(ctx context.Context) ([]JobType, error) {
 		out = append(out, b)
 		builtInMap[b.Name] = true
 	}
-	
+
 	for name, raw := range all {
-		if builtInMap[name] { continue }
+		if builtInMap[name] {
+			continue
+		}
 		var jt JobType
 		if err := json.Unmarshal([]byte(raw), &jt); err != nil {
 			continue
 		}
 		out = append(out, jt)
 	}
-	
+
 	return out, nil
 }
 
@@ -172,6 +209,8 @@ func (s *Store) Update(ctx context.Context, name string, limit int, paused bool)
 	jt.ConcurrencyLimit = limit
 	jt.Paused = paused
 	data, err := json.Marshal(jt)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	return s.redis.HSet(ctx, storeKey, name, data).Err()
 }

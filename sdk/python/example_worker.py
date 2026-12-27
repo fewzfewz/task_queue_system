@@ -1,4 +1,5 @@
 from taskqueue import TaskQueueWorker
+import os
 
 def process_ml_inference(payload):
     """A simulated Python Machine Learning task."""
@@ -14,11 +15,18 @@ def process_ml_inference(payload):
 
 def main():
     # Create the Python worker server
-    worker = TaskQueueWorker(port=5050)
+    token = os.environ["TASK_QUEUE_DISPATCH_TOKEN"]
+    worker = TaskQueueWorker(port=5050, dispatch_token=token)
     
     # Register the ML function. 
     # When the Go engine sends a job to /ml_inference, this runs.
     worker.register_handler("ml_inference", process_ml_inference)
+    worker.register_with_server(
+        os.environ["TASK_QUEUE_URL"],
+        "ml_inference",
+        os.environ["TASK_QUEUE_WORKER_URL"],
+        os.environ["TASK_QUEUE_ADMIN_API_KEY"],
+    )
     
     # Start listening for jobs
     worker.start()

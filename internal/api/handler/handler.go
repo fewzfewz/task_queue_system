@@ -1248,6 +1248,9 @@ func (h *JobHandler) ListJobTypes(w http.ResponseWriter, r *http.Request) {
 		h.writeAppError(w, err)
 		return
 	}
+	for i := range types {
+		types[i] = types[i].PublicCopy()
+	}
 	h.writeJSON(w, http.StatusOK, map[string]interface{}{"job_types": types})
 }
 
@@ -1263,19 +1266,21 @@ func (h *JobHandler) CreateJobType(w http.ResponseWriter, r *http.Request) {
 		Handler          string `json:"handler"`
 		PayloadHint      string `json:"payload_hint"`
 		ConcurrencyLimit int    `json:"concurrency_limit"`
+		EndpointURL      string `json:"endpoint_url"`
+		DispatchToken    string `json:"dispatch_token"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		h.writeError(w, http.StatusBadRequest, apperr.CodeInvalidArgument, "invalid JSON: "+err.Error())
 		return
 	}
 	defer r.Body.Close()
-	jt, err := h.jobTypeStore.Create(r.Context(), req.Name, req.Description, req.Handler, req.PayloadHint, req.ConcurrencyLimit)
+	jt, err := h.jobTypeStore.CreateWithEndpoint(r.Context(), req.Name, req.Description, req.Handler, req.PayloadHint, req.ConcurrencyLimit, req.EndpointURL, req.DispatchToken)
 	if err != nil {
 		h.writeError(w, http.StatusBadRequest, apperr.CodeInvalidArgument, err.Error())
 		return
 	}
 	h.auditLog(r.Context(), "create_job_type", "job_type", jt.Name, "")
-	h.writeJSON(w, http.StatusCreated, jt)
+	h.writeJSON(w, http.StatusCreated, jt.PublicCopy())
 }
 
 // DeleteJobType handles DELETE /api/v1/job-types/{name} (admin only).

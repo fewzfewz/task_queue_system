@@ -1,4 +1,5 @@
 import json
+import hmac
 import logging
 from typing import Callable, Dict, Any, List, Optional
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -157,8 +158,9 @@ class TaskQueueWorker:
     A Python worker SDK that receives payloads from the Go Task Queue engine,
     executes them locally in Python, and returns the results.
     """
-    def __init__(self, port: int = 5000):
+    def __init__(self, port: int = 5000, dispatch_token: str = ""):
         self.port = port
+        self.dispatch_token = dispatch_token
         self.handlers: Dict[str, Callable[[Dict[str, Any]], Any]] = {}
 
     def register_handler(self, job_type: str, handler: Callable[[Dict[str, Any]], Any]):
@@ -168,17 +170,32 @@ class TaskQueueWorker:
 
     def register_with_server(self, server_url: str, job_type: str, my_url: str, api_key: str):
         """
-        Informs the Go Task Queue that jobs of `job_type` should be sent to this Python worker.
-        Note: Currently implemented via standard HTTP plugin submission by the user.
+        Register a custom job type with an operator API key. The queue will
+        POST that type's payload to my_url when it runs.
         """
-        logging.info(f"Worker ready to process '{job_type}' via HTTP pushes at {my_url}")
+        if not self.dispatch_token:
+            raise ValueError("dispatch_token is required for external worker registration")
+        if job_type not in self.handlers:
+            raise ValueError(f"no handler registered for {job_type}")
+        return TaskQueueClient(server_url, api_key)._request("POST", "/api/v1/job-types", data={
+            "name": job_type,
+            "handler": "http",
+            "endpoint_url": my_url,
+            "dispatch_token": self.dispatch_token,
+        })
 
     def start(self):
         """Start the HTTP server to listen for incoming jobs from the Go engine."""
         handlers = self.handlers
+        dispatch_token = self.dispatch_token
 
         class RequestHandler(BaseHTTPRequestHandler):
             def do_POST(self):
+                if dispatch_token and not hmac.compare_digest(
+                    self.headers.get("X-Task-Queue-Dispatch-Token", ""), dispatch_token
+                ):
+                    self.send_error(401, "Invalid dispatch token")
+                    return
                 content_length = int(self.headers.get('Content-Length', 0))
                 job_id = self.headers.get('X-Task-Queue-Job-ID', 'unknown')
                 

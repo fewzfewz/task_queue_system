@@ -1,4 +1,6 @@
 import * as http from 'http';
+import * as crypto from 'crypto';
+import { TaskQueueClient } from './TaskQueueClient';
 
 export * from './TaskQueueClient';
 
@@ -6,10 +8,12 @@ type JobHandler = (payload: any) => Promise<any>;
 
 export class TaskQueueWorker {
     private port: number;
+    private dispatchToken: string;
     private handlers: Map<string, JobHandler> = new Map();
 
-    constructor(port: number = 5000) {
+    constructor(port: number = 5000, dispatchToken: string = '') {
         this.port = port;
+        this.dispatchToken = dispatchToken;
     }
 
     public registerHandler(jobType: string, handler: JobHandler) {
@@ -17,9 +21,26 @@ export class TaskQueueWorker {
         console.log(`[INFO] Registered handler for job type: ${jobType}`);
     }
 
+    public registerWithServer(serverURL: string, jobType: string, myURL: string, adminApiKey: string) {
+        if (!this.dispatchToken) throw new Error('dispatchToken is required for external worker registration');
+        if (!this.handlers.has(jobType)) throw new Error(`No handler registered for ${jobType}`);
+        const client = new TaskQueueClient({ baseURL: serverURL, apiKey: adminApiKey });
+        return client.registerExternalWorker(jobType, myURL, this.dispatchToken);
+    }
+
     public start() {
         const server = http.createServer((req, res) => {
             if (req.method === 'POST') {
+                if (this.dispatchToken) {
+                    const received = req.headers['x-task-queue-dispatch-token'];
+                    const actual = Buffer.from(typeof received === 'string' ? received : '');
+                    const expected = Buffer.from(this.dispatchToken);
+                    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
+                        res.writeHead(401);
+                        res.end('Invalid dispatch token');
+                        return;
+                    }
+                }
                 let body = '';
                 req.on('data', chunk => {
                     body += chunk.toString();

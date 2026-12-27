@@ -169,6 +169,15 @@ export class TaskQueueClient {
         return this.request<JobResponse>('POST', '/jobs', body);
     }
 
+    public registerExternalWorker(jobType: string, endpointURL: string, dispatchToken: string): Promise<{ name: string; handler: string }> {
+        return this.request('POST', '/api/v1/job-types', {
+            name: jobType,
+            handler: 'http',
+            endpoint_url: endpointURL,
+            dispatch_token: dispatchToken,
+        });
+    }
+
     public submitBatch(jobs: SubmitJobOptions[]): Promise<BatchSubmitResponse> {
         const formattedJobs = jobs.map((opt) => ({
             type: opt.type,

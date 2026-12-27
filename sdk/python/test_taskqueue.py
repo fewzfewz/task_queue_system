@@ -42,6 +42,11 @@ class MockTaskQueueServer(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps(resp).encode("utf-8"))
+        elif self.path == "/api/v1/job-types":
+            self.send_response(201)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"name": data["name"], "handler": "http"}).encode("utf-8"))
         elif "/cancel" in self.path:
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -150,6 +155,16 @@ class TestTaskQueueClient(unittest.TestCase):
 
         cancel_res = client.cancel("mock-job-123")
         self.assertEqual(cancel_res["status"], "cancelled")
+
+    def test_external_worker_registration(self):
+        worker = taskqueue.TaskQueueWorker(port=5050, dispatch_token="private-token")
+        worker.register_handler("ml_inference", lambda payload: payload)
+        result = worker.register_with_server(self.base_url, "ml_inference", "http://worker:5050/ml_inference", "operator-key")
+        self.assertEqual(result["name"], "ml_inference")
+        sent = MockTaskQueueServer.requests_log[-1]
+        self.assertEqual(sent["api_key"], "operator-key")
+        self.assertEqual(sent["data"]["endpoint_url"], "http://worker:5050/ml_inference")
+        self.assertEqual(sent["data"]["dispatch_token"], "private-token")
 
 
 if __name__ == "__main__":
