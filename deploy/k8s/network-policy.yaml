@@ -4,7 +4,11 @@ metadata:
   name: task-queue-default-deny
   namespace: task-queue
 spec:
-  podSelector: {}
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [task-queue-api, task-queue-worker, task-queue-scheduler, redis, postgres]
   policyTypes:
     - Ingress
     - Egress
@@ -73,6 +77,12 @@ spec:
   policyTypes:
     - Ingress
   ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: task-queue-api
+      ports:
+        - port: 8081
     - from:
         - namespaceSelector:
             matchLabels:
@@ -220,3 +230,21 @@ spec:
               app: task-queue-worker
       ports:
         - port: 8081
+---
+# External workers in this namespace remain reachable when their pods carry
+# app=task-queue-external-worker. Add a separate CIDR policy for public targets.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: task-queue-worker-egress-external
+  namespace: task-queue
+spec:
+  podSelector:
+    matchLabels:
+      app: task-queue-worker
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: task-queue-external-worker

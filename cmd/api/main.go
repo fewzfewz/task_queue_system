@@ -46,6 +46,9 @@ func run() error {
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
+	if cfg.AdminPassword == "" {
+		return fmt.Errorf("invalid configuration: ADMIN_PASSWORD is required")
+	}
 	log.Info("starting api service", "port", cfg.ServerPort)
 
 	// ── 2b. Initialize OpenTelemetry ───────────────────────────────────────────

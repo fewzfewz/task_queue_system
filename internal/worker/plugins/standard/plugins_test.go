@@ -3,6 +3,8 @@ package standard
 import (
 	"context"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
@@ -196,6 +198,26 @@ func TestHTTPPlugin_GlobalRegistration(t *testing.T) {
 	}
 }
 
+func TestHTTPPlugin_EnforcesDestinationAllowlistAndRedirects(t *testing.T) {
+	t.Setenv("HTTP_REQUIRE_ALLOWLIST", "true")
+	t.Setenv("HTTP_ALLOWED_HOSTS", "worker.example.com")
+	p := NewHTTPPlugin(slog.Default())
+	for _, raw := range []string{"http://127.0.0.1/admin", "https://other.example.com/hook", "file:///etc/passwd"} {
+		u, _ := url.Parse(raw)
+		if err := p.validateURL(u); err == nil {
+			t.Fatalf("expected destination %s to be rejected", raw)
+		}
+	}
+	allowed, _ := url.Parse("https://worker.example.com/job")
+	if err := p.validateURL(allowed); err != nil {
+		t.Fatal(err)
+	}
+	redirect, _ := url.Parse("https://other.example.com/redirect")
+	if err := p.client.CheckRedirect(&http.Request{URL: redirect}, nil); err == nil {
+		t.Fatal("redirect to a disallowed host was accepted")
+	}
+}
+
 func TestSlackPlugin_Type(t *testing.T) {
 	p := NewSlackPlugin(slog.Default())
 	if got := p.Type(); got != "slack" {
@@ -248,7 +270,7 @@ func TestDataExportPlugin_Execute_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	
+
 	m, ok := res.(map[string]string)
 	if !ok {
 		t.Fatalf("expected map[string]string result")

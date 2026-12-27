@@ -50,3 +50,12 @@ func TestConfigValidate(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadDoesNotSubstituteExampleCredentials(t *testing.T) {
+	t.Setenv("API_KEY", "")
+	t.Setenv("ADMIN_PASSWORD", "")
+	cfg := Load()
+	if cfg.ApiKey != "" || cfg.AdminPassword != "" {
+		t.Fatal("empty credentials must stay empty so startup fails closed")
+	}
+}

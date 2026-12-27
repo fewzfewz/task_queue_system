@@ -34,6 +34,7 @@ services:
       REDIS_DB: "0"
       REDIS_PASSWORD: ""
       WORKER_POOL_SIZE: "50"
+      API_KEY: secret-api-key
     depends_on:
       - redis
 
@@ -46,5 +47,6 @@ services:
       REDIS_HOST: redis:6379
       REDIS_DB: "0"
       REDIS_PASSWORD: ""
+      API_KEY: secret-api-key
     depends_on:
       - redis

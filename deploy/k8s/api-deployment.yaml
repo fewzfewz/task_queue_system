@@ -33,7 +33,10 @@ spec:
             - name: REDIS_HOST
               value: "redis.task-queue.svc.cluster.local:6379"
             - name: REDIS_PASSWORD
-              value: ""
+              valueFrom:
+                secretKeyRef:
+                  name: task-queue-secrets
+                  key: redis-password
             - name: REDIS_DB
               value: "0"
             - name: STORE_BACKEND
@@ -50,11 +53,6 @@ spec:
                   key: admin-password
             - name: WORKER_ADDR
               value: "task-queue-worker.task-queue.svc.cluster.local:8081"
-            - name: POSTGRES_CONN_STR
-              valueFrom:
-                secretKeyRef:
-                  name: task-queue-postgres
-                  key: conn-str
             - name: WORKER_POOL_SIZE
               value: "50"
           ports:

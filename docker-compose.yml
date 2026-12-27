@@ -32,6 +32,7 @@ services:
       - REDIS_PASSWORD=
       - REDIS_DB=0
       - API_KEY=secret-api-key
+      - ADMIN_PASSWORD=admin123
       - WORKER_ADDR=worker:8081
       - STORE_BACKEND=redis
     depends_on:
@@ -54,6 +55,7 @@ services:
       - REDIS_PASSWORD=
       - REDIS_DB=0
       - WORKER_POOL_SIZE=50
+      - API_KEY=secret-api-key
     depends_on:
       redis:
         condition: service_healthy
@@ -79,6 +81,7 @@ services:
       - REDIS_HOST=redis:6379
       - REDIS_PASSWORD=
       - REDIS_DB=0
+      - API_KEY=secret-api-key
     depends_on:
       redis:
         condition: service_healthy

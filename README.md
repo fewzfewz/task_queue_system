@@ -94,7 +94,7 @@ Redis is the queue broker and also stores queue state, worker heartbeats, proces
 | `REDIS_HOST` | `localhost:6379` | Redis address |
 | `REDIS_PASSWORD` | `` | Redis password |
 | `REDIS_DB` | `0` | Redis database number |
-| `API_KEY` | `secret-api-key` | API key for protected endpoints (X-API-Key header) |
+| `API_KEY` | required | API key for protected endpoints (X-API-Key header) |
 | `JOB_RATE_LIMIT` | `0` | Worker throughput limit (jobs/sec) |
 | `TENANT_RATE_LIMIT` | `0` | Per-tenant API rate limit (req/sec) |
 | `LOG_LEVEL` | `info` | Log level |
@@ -104,7 +104,9 @@ Redis is the queue broker and also stores queue state, worker heartbeats, proces
 | `DRAIN_TIMEOUT` | `60` | Worker drain timeout (seconds) |
 | `WORKER_POOL_SIZE` | `50` | Worker goroutine count |
 | `ADMIN_USERNAME` | `admin` | UI login username (admin role) |
-| `ADMIN_PASSWORD` | `admin123` | UI login password |
+| `ADMIN_PASSWORD` | required for API | UI login password |
+| `HTTP_REQUIRE_ALLOWLIST` | `false` | Require an outbound HTTP host allowlist on workers |
+| `HTTP_ALLOWED_HOSTS` | empty | Comma separated exact hostnames for outbound HTTP jobs, including external workers |
 | `READONLY_USERNAME` | `` | Optional viewer-only UI login |
 | `READONLY_PASSWORD` | `` | Password for the viewer login |
 | `SESSION_TTL_SECONDS` | `28800` | Operator UI session lifetime (seconds) |

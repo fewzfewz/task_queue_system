@@ -36,9 +36,32 @@ spec:
         - name: redis
           image: {{ include "task-queue.redis.image" . }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
+          {{- if .Values.redis.auth.enabled }}
+          command: ["sh", "-ec"]
+          args:
+            - 'test -n "$REDIS_PASSWORD"; exec redis-server --appendonly yes --dir /data --requirepass "$REDIS_PASSWORD"'
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: redis-password
+          {{- else }}
+          command: ["redis-server"]
+          args:
+            - "--appendonly"
+            - "yes"
+            - "--dir"
+            - "/data"
+          {{- end }}
           ports:
             - containerPort: {{ .Values.networking.redisPort }}
               name: redis
+          {{- if .Values.redis.persistence.enabled }}
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
+          {{- end }}
           livenessProbe:
             tcpSocket:
               port: {{ .Values.networking.redisPort }}
@@ -47,8 +70,14 @@ spec:
           readinessProbe:
             exec:
               command:
+                {{- if .Values.redis.auth.enabled }}
+                - sh
+                - -ec
+                - 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'
+                {{- else }}
                 - redis-cli
                 - ping
+                {{- end }}
             initialDelaySeconds: 5
             periodSeconds: 10
           resources:

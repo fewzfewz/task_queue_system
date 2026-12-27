@@ -17,6 +17,15 @@ spec:
       containers:
         - name: redis
           image: redis:7-alpine
+          command: ["sh", "-ec"]
+          args:
+            - 'test -n "$REDIS_PASSWORD"; exec redis-server --appendonly yes --dir /data --requirepass "$REDIS_PASSWORD"'
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: task-queue-secrets
+                  key: redis-password
           ports:
             - containerPort: 6379
           volumeMounts:
@@ -24,12 +33,12 @@ spec:
               mountPath: /data
           readinessProbe:
             exec:
-              command: ["redis-cli", "ping"]
+              command: ["sh", "-ec", 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping']
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
             exec:
-              command: ["redis-cli", "ping"]
+              command: ["sh", "-ec", 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping']
             initialDelaySeconds: 10
             periodSeconds: 15
   volumeClaimTemplates:

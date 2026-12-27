@@ -15,10 +15,17 @@ import (
 	"task-queue-system/internal/storage/models"
 )
 
+func testConfig() *config.Config {
+	cfg := config.Load()
+	cfg.ApiKey = "test-api-key"
+	cfg.AdminPassword = "admin123"
+	return cfg
+}
+
 func TestNewRouter_RegistersRoutes(t *testing.T) {
 	store := models.NewInMemoryStore()
 	mq := queue.NewMockQueue()
-	cfg := config.Load()
+	cfg := testConfig()
 	handler := NewRouter(mq, store, slog.Default(), cfg, nil, nil)
 	if handler == nil {
 		t.Fatal("expected non-nil handler")
@@ -58,7 +65,7 @@ func TestNewRouter_RegistersRoutes(t *testing.T) {
 func TestNewRouter_DataEndpointsRequireAuth(t *testing.T) {
 	store := models.NewInMemoryStore()
 	mq := queue.NewMockQueue()
-	cfg := config.Load()
+	cfg := testConfig()
 	handler := NewRouter(mq, store, slog.Default(), cfg, nil, nil)
 
 	dlqTests := []struct {
@@ -95,7 +102,7 @@ func TestNewRouter_DataEndpointsRequireAuth(t *testing.T) {
 func TestNewRouter_APIKeyAuth(t *testing.T) {
 	store := models.NewInMemoryStore()
 	mq := queue.NewMockQueue()
-	cfg := config.Load()
+	cfg := testConfig()
 	handler := NewRouter(mq, store, slog.Default(), cfg, nil, nil)
 
 	req := httptest.NewRequest("GET", "/jobs/nonexistent", nil)
@@ -112,7 +119,7 @@ func TestNewRouter_APIKeyAuth(t *testing.T) {
 func TestNewRouter_LoginSessionFlow(t *testing.T) {
 	store := models.NewInMemoryStore()
 	mq := queue.NewMockQueue()
-	cfg := config.Load()
+	cfg := testConfig()
 	handler := NewRouter(mq, store, slog.Default(), cfg, nil, nil)
 
 	// Login as admin.
@@ -168,7 +175,7 @@ func TestNewRouter_LoginSessionFlow(t *testing.T) {
 func TestNewRouter_LoginBadCredentials(t *testing.T) {
 	store := models.NewInMemoryStore()
 	mq := queue.NewMockQueue()
-	cfg := config.Load()
+	cfg := testConfig()
 	handler := NewRouter(mq, store, slog.Default(), cfg, nil, nil)
 
 	login := httptest.NewRequest("POST", "/api/v1/login", strings.NewReader(`{"username":"admin","password":"wrong"}`))
@@ -184,7 +191,7 @@ func TestNewRouter_LoginBadCredentials(t *testing.T) {
 func TestNewRouter_SwaggerUI(t *testing.T) {
 	store := models.NewInMemoryStore()
 	mq := queue.NewMockQueue()
-	cfg := config.Load()
+	cfg := testConfig()
 	handler := NewRouter(mq, store, slog.Default(), cfg, nil, nil)
 
 	req := httptest.NewRequest("GET", "/swagger/", nil)
@@ -199,7 +206,7 @@ func TestNewRouter_SwaggerUI(t *testing.T) {
 func TestNewRouter_TenantBlockedFromOperatorEndpoints(t *testing.T) {
 	store := models.NewInMemoryStore()
 	mq := queue.NewMockQueue()
-	cfg := config.Load()
+	cfg := testConfig()
 	handler := NewRouter(mq, store, slog.Default(), cfg, nil, nil)
 
 	// Register a machine tenant client

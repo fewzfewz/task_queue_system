@@ -34,6 +34,13 @@ spec:
             - name: REDIS_HOST
               value: "redis.task-queue.svc.cluster.local:6379"
             - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: task-queue-secrets
+                  key: redis-password
+            - name: HTTP_REQUIRE_ALLOWLIST
+              value: "true"
+            - name: HTTP_ALLOWED_HOSTS
               value: ""
             - name: REDIS_DB
               value: "0"
@@ -46,11 +53,6 @@ spec:
                 secretKeyRef:
                   name: task-queue-secrets
                   key: api-key
-            - name: POSTGRES_CONN_STR
-              valueFrom:
-                secretKeyRef:
-                  name: task-queue-postgres
-                  key: conn-str
           ports:
             - containerPort: 8081
               name: http

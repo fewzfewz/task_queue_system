@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -18,15 +20,44 @@ import (
 // HTTPPlugin executes jobs by making an HTTP request defined in the payload.
 // Payload fields: url (required), method (default POST), headers (map), body (any).
 type HTTPPlugin struct {
-	logger *slog.Logger
-	client *http.Client
+	logger           *slog.Logger
+	client           *http.Client
+	allowedHosts     map[string]struct{}
+	requireAllowlist bool
 }
 
 func NewHTTPPlugin(logger *slog.Logger) *HTTPPlugin {
-	return &HTTPPlugin{
-		logger: logger,
-		client: &http.Client{Timeout: 30 * time.Second},
+	p := &HTTPPlugin{
+		logger:           logger,
+		allowedHosts:     make(map[string]struct{}),
+		requireAllowlist: os.Getenv("HTTP_REQUIRE_ALLOWLIST") == "true",
 	}
+	for _, host := range strings.Split(os.Getenv("HTTP_ALLOWED_HOSTS"), ",") {
+		if host = strings.ToLower(strings.TrimSpace(host)); host != "" {
+			p.allowedHosts[host] = struct{}{}
+		}
+	}
+	p.client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return p.validateURL(req.URL)
+	}}
+	return p
+}
+
+func (p *HTTPPlugin) validateURL(u *url.URL) error {
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return fmt.Errorf("http plugin: destination must be an HTTP or HTTPS URL without credentials")
+	}
+	if len(p.allowedHosts) == 0 {
+		if p.requireAllowlist {
+			return fmt.Errorf("http plugin: HTTP_ALLOWED_HOSTS is required")
+		}
+		return nil
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if _, allowed := p.allowedHosts[host]; !allowed {
+		return fmt.Errorf("http plugin: destination host %q is not allowed", host)
+	}
+	return nil
 }
 
 func init() {
@@ -61,6 +92,9 @@ func (p *HTTPPlugin) Execute(ctx context.Context, job *jobs.Job) (interface{}, e
 	req, err := http.NewRequestWithContext(ctx, method, url, bodyReader)
 	if err != nil {
 		return nil, fmt.Errorf("http plugin: build request: %w", err)
+	}
+	if err := p.validateURL(req.URL); err != nil {
+		return nil, err
 	}
 
 	if bodyReader != nil {

@@ -3,7 +3,7 @@
 {{- end -}}
 
 {{- define "task-queue.image" -}}
-{{- $registry := .Values.global.imageRegistry -}}
+{{- $registry := .global.imageRegistry -}}
 {{- $tag := .tag -}}
 {{- if $registry }}{{ $registry }}/{{ $tag }}{{ else }}{{ $tag }}{{ end -}}
 {{- end -}}

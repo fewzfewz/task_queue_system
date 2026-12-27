@@ -78,7 +78,6 @@ hpa:
     targetRequestRate: 100
 
 env:
-  API_KEY: "secret-api-key"
   LOG_LEVEL: info
   REDIS_HOST: ""
   REDIS_DB: "0"
@@ -90,6 +89,10 @@ env:
   TENANT_RATE_LIMIT: "0"
   SLA_TARGET_SECONDS: "5"
   OTEL_EXPORTER_OTLP_ENDPOINT: ""
+  HTTP_ALLOWED_HOSTS: ""
+
+secrets:
+  existingSecret: task-queue-secrets
 
 ingress:
   enabled: true
@@ -123,11 +126,11 @@ redis:
     size: 5Gi
     storageClass: ""
   auth:
-    enabled: false
-    password: ""
+    enabled: true
 
 networkPolicy:
   enabled: true
+  workerEgressCIDRs: []
 
 metrics:
   enabled: true

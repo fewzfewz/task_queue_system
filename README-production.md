@@ -159,7 +159,8 @@ kubectl apply -f deploy/k8s/namespace.yaml
 `deploy/k8s/secrets.yaml` ships with **empty values** so it fails closed: if you
 apply it, the pods start with empty credentials instead of known defaults. It
 is a template only — create the real secrets imperatively instead. The
-manifests read from `task-queue-secrets` (`api-key`, `admin-password`) and
+manifests read from `task-queue-secrets` (`api-key`, `admin-password`,
+`redis-password`) and
 `task-queue-postgres` (`password`, `conn-str`); create both.
 
 Choose a Postgres password, then generate the API key and admin password:
@@ -168,6 +169,7 @@ Choose a Postgres password, then generate the API key and admin password:
 export TQ_POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export TQ_API_KEY="$(openssl rand -hex 32)"
 export TQ_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+export TQ_REDIS_PASSWORD="$(openssl rand -hex 32)"
 export TQ_POSTGRES_CONN_STR="postgres://taskqueue:${TQ_POSTGRES_PASSWORD}@postgres.task-queue.svc.cluster.local:5432/taskqueue?sslmode=disable"
 ```
 
@@ -180,7 +182,8 @@ Create the secrets:
 ```bash
 kubectl -n task-queue create secret generic task-queue-secrets \
   --from-literal=api-key="${TQ_API_KEY}" \
-  --from-literal=admin-password="${TQ_ADMIN_PASSWORD}"
+  --from-literal=admin-password="${TQ_ADMIN_PASSWORD}" \
+  --from-literal=redis-password="${TQ_REDIS_PASSWORD}"
 
 kubectl -n task-queue create secret generic task-queue-postgres \
   --from-literal=password="${TQ_POSTGRES_PASSWORD}" \
@@ -274,7 +277,7 @@ Both are single-replica StatefulSets with RWO PVCs (Redis 1Gi, Postgres 10Gi).
 Verify connectivity:
 
 ```bash
-kubectl -n task-queue exec statefulset/redis -- redis-cli ping
+kubectl -n task-queue exec statefulset/redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'
 kubectl -n task-queue exec statefulset/postgres -- pg_isready -U taskqueue
 ```
 
@@ -326,12 +329,20 @@ kubectl -n task-queue set image deployment/task-queue-scheduler scheduler=${REGI
 kubectl -n task-queue rollout status deployment/task-queue-api --timeout=180s
 ```
 
-The deployments read `API_KEY` and `ADMIN_PASSWORD` from the
-`task-queue-secrets` secret, `POSTGRES_CONN_STR` from `task-queue-postgres`,
-talk to Redis at
+The deployments read `API_KEY`, `ADMIN_PASSWORD`, and `REDIS_PASSWORD` from
+`task-queue-secrets` and talk to Redis at
 `redis.task-queue.svc.cluster.local:6379`, and ship with resource requests so
 the HPA resource metrics work. The worker drains in-flight jobs on termination
 (`terminationGracePeriodSeconds: 75` ≥ `DRAIN_TIMEOUT` 60 + preStop 5).
+These manifests use `STORE_BACKEND=redis`; add `POSTGRES_CONN_STR` to all three
+deployments before switching to `postgres` or `dual`.
+
+The worker sets `HTTP_REQUIRE_ALLOWLIST=true`. Set `HTTP_ALLOWED_HOSTS` to the
+exact hosts of external worker endpoints and HTTP jobs before submitting them.
+For example, `kubectl -n task-queue set env deployment/task-queue-worker
+HTTP_ALLOWED_HOSTS=worker.example.com`. Permit the matching destination in a
+worker egress NetworkPolicy as well. Built-in email and image jobs do not use
+this HTTP allowlist.
 
 Expose the services:
 
@@ -668,6 +679,7 @@ export TQ_API_KEY="$(openssl rand -hex 32)"
 kubectl -n task-queue create secret generic task-queue-secrets \
   --from-literal=api-key="${TQ_API_KEY}" \
   --from-literal=admin-password="${TQ_ADMIN_PASSWORD}" \
+  --from-literal=redis-password="${TQ_REDIS_PASSWORD}" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 kubectl -n task-queue rollout restart deployment/task-queue-api task-queue-worker task-queue-scheduler
@@ -681,7 +693,7 @@ kubectl -n task-queue rollout status deployment/task-queue-api --timeout=180s
 kubectl -n task-queue exec statefulset/postgres -- pg_dump -U taskqueue -d taskqueue > backup.sql
 
 # Redis: snapshot to disk, then copy the RDB out
-kubectl -n task-queue exec statefulset/redis -- redis-cli SAVE
+kubectl -n task-queue exec statefulset/redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SAVE'
 kubectl -n task-queue exec statefulset/redis -- sh -c 'cp /data/dump.rdb /tmp/dump.rdb'
 ```
 
@@ -703,11 +715,11 @@ kubectl -n task-queue exec statefulset/redis -- sh -c 'cp /data/dump.rdb /tmp/du
 
 ## 13. Known limitations / out of scope
 
-- **Helm chart is not canonical.** `deploy/helm/task-queue/` has two defects:
-  `api-deployment.yaml` declares `API_KEY` twice (the plaintext `values.yaml`
-  value overrides the secret reference), and the worker readiness probe points
-  at `/healthz/shutdown` (the drain endpoint) instead of `/readyz`. Use the raw
-  `deploy/k8s/` manifests in this runbook.
+- **Helm chart requires a precreated Secret.** Create `task-queue-secrets`
+  with `api-key` and `admin-password` before installing the chart. When
+  `redis.auth.enabled=true`, include `redis-password`. Configure
+  `env.HTTP_ALLOWED_HOSTS` and `networkPolicy.workerEgressCIDRs` for outbound
+  HTTP targets. The raw `deploy/k8s/` manifests remain this runbook's path.
 - **Compose monitoring files are not cluster manifests.**
   `deploy/monitoring/prometheus.yml` and `deploy/monitoring/docker-compose.yml`
   are for the local compose stack only; Kubernetes scraping uses

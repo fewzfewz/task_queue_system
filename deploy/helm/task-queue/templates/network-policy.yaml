@@ -5,7 +5,11 @@ metadata:
   name: task-queue-default-deny
   namespace: {{ include "task-queue.namespace" . }}
 spec:
-  podSelector: {}
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [task-queue-api, task-queue-worker, task-queue-scheduler, redis]
   policyTypes:
     - Ingress
     - Egress
@@ -57,12 +61,33 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: task-queue-egress-redis
+  name: task-queue-worker-ingress
   namespace: {{ include "task-queue.namespace" . }}
 spec:
   podSelector:
     matchLabels:
-      app: task-queue-api
+      app: task-queue-worker
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: task-queue-api
+      ports:
+        - port: {{ .Values.networking.workerPort }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: task-queue-egress-redis
+  namespace: {{ include "task-queue.namespace" . }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [task-queue-api, task-queue-worker, task-queue-scheduler]
   policyTypes:
     - Egress
   egress:
@@ -72,4 +97,50 @@ spec:
               app: redis
       ports:
         - port: {{ .Values.networking.redisPort }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: task-queue-api-egress-worker
+  namespace: {{ include "task-queue.namespace" . }}
+spec:
+  podSelector:
+    matchLabels:
+      app: task-queue-api
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: task-queue-worker
+      ports:
+        - port: {{ .Values.networking.workerPort }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: task-queue-worker-egress-external
+  namespace: {{ include "task-queue.namespace" . }}
+spec:
+  podSelector:
+    matchLabels:
+      app: task-queue-worker
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {}
+    {{ range .Values.networkPolicy.workerEgressCIDRs }}
+    - to:
+        - ipBlock:
+            cidr: {{ . | quote }}
+    {{ end }}
 {{- end }}

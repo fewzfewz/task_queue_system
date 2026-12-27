@@ -37,11 +37,22 @@ spec:
             - name: API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: task-queue-secrets
+                  name: {{ .Values.secrets.existingSecret }}
                   key: api-key
-                  optional: true
-            - name: API_KEY
-              value: "{{ .Values.env.API_KEY }}"
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: admin-password
+            {{- if .Values.redis.auth.enabled }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: redis-password
+            {{- end }}
+            - name: WORKER_ADDR
+              value: "task-queue-worker.{{ include "task-queue.namespace" . }}.svc.cluster.local:{{ .Values.networking.workerPort }}"
             - name: LOG_LEVEL
               value: "{{ .Values.env.LOG_LEVEL }}"
             - name: MAX_QUEUE_SIZE
