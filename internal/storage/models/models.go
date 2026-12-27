@@ -315,25 +315,7 @@ func (s *InMemoryStore) SearchJobs(ctx context.Context, filter JobFilter) ([]*jo
 
 	var results []*jobs.Job
 	for _, j := range s.data {
-		if filter.TenantID != "" && j.TenantID != filter.TenantID {
-			continue
-		}
-		if filter.Status != "" && string(j.Status) != filter.Status {
-			continue
-		}
-		if filter.Type != "" && j.Type != filter.Type {
-			continue
-		}
-		if filter.LabelKey != "" {
-			v, ok := j.Labels[filter.LabelKey]
-			if !ok || (filter.LabelValue != "" && v != filter.LabelValue) {
-				continue
-			}
-		}
-		if !filter.CreatedAfter.IsZero() && j.CreatedAt.Before(filter.CreatedAfter) {
-			continue
-		}
-		if !filter.CreatedBefore.IsZero() && j.CreatedAt.After(filter.CreatedBefore) {
+		if !matchesJobFilter(j, filter) {
 			continue
 		}
 		copy := *j
@@ -365,30 +347,47 @@ func (s *InMemoryStore) CountJobs(_ context.Context, filter JobFilter) (int64, e
 	defer s.mu.RUnlock()
 	var count int64
 	for _, j := range s.data {
-		if filter.TenantID != "" && j.TenantID != filter.TenantID {
-			continue
+		if matchesJobFilter(j, filter) {
+			count++
 		}
-		if filter.Status != "" && string(j.Status) != filter.Status {
-			continue
-		}
-		if filter.Type != "" && j.Type != filter.Type {
-			continue
-		}
-		if filter.LabelKey != "" {
-			v, ok := j.Labels[filter.LabelKey]
-			if !ok || (filter.LabelValue != "" && v != filter.LabelValue) {
-				continue
-			}
-		}
-		if !filter.CreatedAfter.IsZero() && j.CreatedAt.Before(filter.CreatedAfter) {
-			continue
-		}
-		if !filter.CreatedBefore.IsZero() && j.CreatedAt.After(filter.CreatedBefore) {
-			continue
-		}
-		count++
 	}
 	return count, nil
+}
+
+func matchesJobFilter(j *jobs.Job, filter JobFilter) bool {
+	if filter.TenantID != "" && j.TenantID != filter.TenantID {
+		return false
+	}
+	if filter.Status != "" && string(j.Status) != filter.Status {
+		return false
+	}
+	if filter.Type != "" && j.Type != filter.Type {
+		return false
+	}
+	if filter.LabelKey != "" {
+		v, ok := j.Labels[filter.LabelKey]
+		if !ok || (filter.LabelValue != "" && v != filter.LabelValue) {
+			return false
+		}
+	}
+	if !filter.CreatedAfter.IsZero() && j.CreatedAt.Before(filter.CreatedAfter) {
+		return false
+	}
+	if !filter.CreatedBefore.IsZero() && j.CreatedAt.After(filter.CreatedBefore) {
+		return false
+	}
+	if filter.SearchQuery != "" {
+		query := strings.ToLower(filter.SearchQuery)
+		payload, _ := json.Marshal(j.Payload)
+		history, _ := json.Marshal(j.ErrorHistory)
+		if !strings.Contains(strings.ToLower(j.ID), query) &&
+			!strings.Contains(strings.ToLower(j.Type), query) &&
+			!strings.Contains(strings.ToLower(string(payload)), query) &&
+			!strings.Contains(strings.ToLower(string(history)), query) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *InMemoryStore) RecoverOrphans(ctx context.Context, timeout time.Duration) (int64, error) {
@@ -823,7 +822,45 @@ func (s *RedisStore) ListJobs(ctx context.Context, tenantID string, status strin
 }
 
 func (s *RedisStore) SearchJobs(ctx context.Context, filter JobFilter) ([]*jobs.Job, error) {
-	return s.ListJobs(ctx, filter.TenantID, filter.Status, filter.Type, filter.Limit, filter.Offset)
+	var results []*jobs.Job
+	var cursor uint64
+	for {
+		entries, nextCursor, err := s.client.HScan(ctx, jobStoreKey, cursor, "*", 100).Result()
+		if err != nil {
+			return nil, fmt.Errorf("redis_store: HSCAN failed: %w", err)
+		}
+		for i := 0; i+1 < len(entries); i += 2 {
+			var j jobs.Job
+			if json.Unmarshal([]byte(entries[i+1]), &j) == nil && matchesJobFilter(&j, filter) {
+				copy := j
+				results = append(results, &copy)
+			}
+		}
+		cursor = nextCursor
+		if cursor == 0 {
+			break
+		}
+	}
+	sort.Slice(results, func(i, j int) bool {
+		if results[i].CreatedAt.Equal(results[j].CreatedAt) {
+			return results[i].ID < results[j].ID
+		}
+		return results[i].CreatedAt.After(results[j].CreatedAt)
+	})
+	if filter.Limit <= 0 {
+		filter.Limit = 20
+	}
+	if filter.Offset < 0 {
+		filter.Offset = 0
+	}
+	if filter.Offset >= len(results) {
+		return []*jobs.Job{}, nil
+	}
+	end := filter.Offset + filter.Limit
+	if end > len(results) {
+		end = len(results)
+	}
+	return results[filter.Offset:end], nil
 }
 
 func (s *RedisStore) CountJobs(ctx context.Context, filter JobFilter) (int64, error) {
@@ -839,16 +876,9 @@ func (s *RedisStore) CountJobs(ctx context.Context, filter JobFilter) (int64, er
 			if err := json.Unmarshal([]byte(keys[i+1]), &j); err != nil {
 				continue
 			}
-			if filter.TenantID != "" && j.TenantID != filter.TenantID {
-				continue
+			if matchesJobFilter(&j, filter) {
+				count++
 			}
-			if filter.Status != "" && string(j.Status) != filter.Status {
-				continue
-			}
-			if filter.Type != "" && j.Type != filter.Type {
-				continue
-			}
-			count++
 		}
 		cursor = nextCursor
 		if cursor == 0 {

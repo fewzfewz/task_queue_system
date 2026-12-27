@@ -77,7 +77,7 @@ func TestStore_ExternalWorkerRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if jt.PublicCopy().DispatchToken != "" || jt.PublicCopy().EndpointURL != "" {
+	if jt.PublicCopy().DispatchToken != "" || jt.PublicCopy().EndpointURL != "" || !jt.PublicCopy().External {
 		t.Fatal("public job type exposed private dispatch settings")
 	}
 	loaded, err := store.GetByName(ctx, "ml_inference")

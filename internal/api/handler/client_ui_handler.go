@@ -1364,7 +1364,7 @@ const clientDashboardHTML = `<!DOCTYPE html>
           <h4>All Jobs</h4>
           <div class="table-controls">
             <input type="text" id="jobs-search" placeholder="Search by ID or type..." oninput="filterJobs()" style="max-width:200px">
-            <select id="jobs-filter-status" onchange="loadJobs()">
+            <select id="jobs-filter-status" onchange="jobsPage=0;loadJobs()">
               <option value="">All Status</option>
               <option value="pending">Pending</option>
               <option value="processing">Processing</option>
@@ -1464,7 +1464,7 @@ const clientDashboardHTML = `<!DOCTYPE html>
           </div>
           <div>
             <div style="font-size:12px;font-weight:600;color:var(--warn);margin-bottom:6px"><i class="fas fa-circle-info" style="margin-right:6px"></i>Email Job Type</div>
-            <p style="font-size:12px;color:var(--muted);margin-bottom:8px">The <code>email</code> type <strong>simulates</strong> sending — it logs the message and returns success. It does <em>not</em> connect to SMTP. For real notifications, use the <code>http</code> type to call your own mail service, or register a custom type via the admin UI.</p>
+            <p style="font-size:12px;color:var(--muted);margin-bottom:8px">The <code>email</code> type sends through SMTP when <code>SMTP_HOST</code> is configured on the worker. Otherwise it logs a simulated delivery. For other services, use the <code>http</code> type or register a custom worker type.</p>
             <pre>{
   "type": "email",
   "payload": {
@@ -1489,7 +1489,7 @@ const clientDashboardHTML = `<!DOCTYPE html>
           </div>
           <div>
             <div style="font-size:12px;font-weight:600;color:var(--accent2);margin-bottom:6px"><i class="fas fa-eye" style="margin-right:6px"></i>Check Job Status</div>
-            <pre>curl http://your-host/api/v1/jobs/{job_id} \
+            <pre>curl http://your-host/jobs/{job_id} \
   -H "X-API-Key: YOUR_KEY"</pre>
           </div>
           <div>
@@ -1502,8 +1502,8 @@ const clientDashboardHTML = `<!DOCTYPE html>
             <pre>curl -X POST http://your-host/api/v1/webhooks \
   -H "X-API-Key: YOUR_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"url":"https://my-app.com/hooks/tq","events":["completed","failed"]}'</pre>
-            <p style="font-size:11px;color:var(--muted);margin-top:6px">Events: <code>completed</code>, <code>failed</code>. Signature header: <code>X-Webhook-Signature: sha256=&lt;hex&gt;</code></p>
+  -d '{"url":"https://my-app.com/hooks/tq","secret":"YOUR_WEBHOOK_SECRET","events":["completed","failed"]}'</pre>
+            <p style="font-size:11px;color:var(--muted);margin-top:6px">Events: <code>completed</code>, <code>failed</code>. With a secret, verify <code>X-Webhook-Signature: sha256=&lt;hex&gt;</code> against the raw request body.</p>
           </div>
           <div>
             <div style="font-size:12px;font-weight:600;color:var(--accent2);margin-bottom:6px"><i class="fas fa-code" style="margin-right:6px"></i>Webhook Payload Format</div>
@@ -1588,6 +1588,7 @@ let jobsPage = 0;
 const jobsPageSize = 20;
 let selectedPriority = 'low';
 let allJobs = [];
+let jobsSearchTimer;
 let keyVisible = false;
 let jobTypeRegistry = {};
 let payloadFormMode = 'form'; // 'form' | 'json'
@@ -1595,7 +1596,7 @@ let payloadFormMode = 'form'; // 'form' | 'json'
 const PAYLOAD_SCHEMAS = {
   email: {
     title: 'Email Details',
-    desc: 'Simulated email — logs the message; does not send real mail.',
+    desc: 'Sends through SMTP when configured on the worker; otherwise logs a simulated delivery.',
     fields: [
       {id:'to', label:'Recipient Email', type:'email', required:true, placeholder:'user@example.com'},
       {id:'subject', label:'Subject', type:'text', placeholder:'Hello from Task Queue'},
@@ -1630,6 +1631,10 @@ function resolvePayloadHandler(typeName) {
   return 'http';
 }
 
+function isExternalType(typeName) {
+  return !!(jobTypeRegistry[typeName] && jobTypeRegistry[typeName].external);
+}
+
 function renderPayloadForm() {
   const type = document.getElementById('job-type').value;
   const handler = resolvePayloadHandler(type);
@@ -1655,6 +1660,7 @@ function renderPayloadForm() {
 }
 
 function togglePayloadMode() {
+  if (isExternalType(document.getElementById('job-type').value)) return;
   payloadFormMode = payloadFormMode === 'form' ? 'json' : 'form';
   const formEl = document.getElementById('payload-form-fields');
   const jsonWrap = document.getElementById('payload-json-wrap');
@@ -1716,6 +1722,8 @@ function collectPayloadFromForm() {
 }
 
 function validatePayload(payload, type) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'Payload must be a JSON object';
+  if (isExternalType(type)) return null;
   const handler = resolvePayloadHandler(type);
   const schema = PAYLOAD_SCHEMAS[handler] || PAYLOAD_SCHEMAS.http;
   for (const f of schema.fields) {
@@ -1738,9 +1746,27 @@ function validatePayload(payload, type) {
 }
 
 function onJobTypeChange() {
-  if (payloadFormMode === 'form') renderPayloadForm();
-  else {
-    const handler = resolvePayloadHandler(document.getElementById('job-type').value);
+  const type = document.getElementById('job-type').value;
+  const external = isExternalType(type);
+  const toggle = document.getElementById('payload-mode-toggle');
+  toggle.classList.toggle('hidden', external);
+  if (external) {
+    payloadFormMode = 'json';
+    document.getElementById('payload-form-title').textContent = 'External worker payload';
+    document.getElementById('payload-form-fields').classList.add('hidden');
+    document.getElementById('payload-form-desc').classList.remove('hidden');
+    document.getElementById('payload-form-desc').textContent = 'Enter the JSON object to send to this worker.';
+    document.getElementById('payload-json-wrap').classList.remove('hidden');
+    document.getElementById('job-payload').value = '{}';
+    return;
+  }
+  renderPayloadForm();
+  toggle.innerHTML = payloadFormMode === 'json' ? '<i class="fas fa-list-check"></i> Form view' : '<i class="fas fa-code"></i> JSON editor';
+  document.getElementById('payload-form-fields').classList.toggle('hidden', payloadFormMode === 'json');
+  document.getElementById('payload-json-wrap').classList.toggle('hidden', payloadFormMode !== 'json');
+  document.getElementById('payload-form-desc').classList.toggle('hidden', payloadFormMode === 'json');
+  if (payloadFormMode === 'json') {
+    const handler = resolvePayloadHandler(type);
     const examples = {email:{to:'user@example.com',subject:'Hello',body:'Hi there'}, image:{source_url:'https://example.com/photo.jpg',operation:'process'}, http:{url:'https://api.example.com/hook',method:'POST'}};
     document.getElementById('job-payload').value = JSON.stringify(examples[handler] || examples.http, null, 2);
   }
@@ -1809,9 +1835,9 @@ function connectSSE() {
       const d = JSON.parse(e.data);
       const color = d.status === 'completed' ? 'var(--good)' : d.status === 'failed' ? 'var(--bad)' : 'var(--accent2)';
       line.innerHTML = '<span style="color:var(--muted2)">' + new Date().toLocaleTimeString() + '</span> '
-        + '<span style="color:' + color + ';font-weight:600">' + (d.status || 'event') + '</span>'
-        + ' <span style="color:var(--muted)">' + (d.job_id || '') + '</span>'
-        + (d.type ? ' <span style="color:var(--info)">[' + d.type + ']</span>' : '');
+        + '<span style="color:' + color + ';font-weight:600">' + escHtml(d.status || 'event') + '</span>'
+        + ' <span style="color:var(--muted)">' + escHtml(d.job_id || '') + '</span>'
+        + (d.type ? ' <span style="color:var(--info)">[' + escHtml(d.type) + ']</span>' : '');
       // Live-refresh the overview stats and recent jobs on each event.
       refreshStats();
       loadRecentJobs();
@@ -1827,6 +1853,7 @@ async function loadRecentJobs() {
   const wrap = document.getElementById('recent-jobs-table');
   try {
     const res = await fetch('/jobs?limit=8', {headers: H});
+    if (!res.ok) throw new Error('Could not load jobs');
     const data = await res.json();
     const jobs = data.jobs || data || [];
     wrap.innerHTML = buildJobTable(jobs.slice(0, 8));
@@ -1837,25 +1864,27 @@ async function loadRecentJobs() {
 async function loadJobs() {
   const wrap = document.getElementById('jobs-table-wrap');
   const status = document.getElementById('jobs-filter-status').value;
-  const offset = jobsPage * jobsPageSize;
   wrap.innerHTML = '<p style="color:var(--muted);font-size:13px;text-align:center;padding:30px">Loading...</p>';
   try {
-    let url = '/jobs?limit=' + jobsPageSize + '&offset=' + offset;
-    if (status) url += '&status=' + status;
+    let url = '/jobs?limit=' + jobsPageSize + '&page=' + (jobsPage + 1);
+    if (status) url += '&status=' + encodeURIComponent(status);
+    const search = document.getElementById('jobs-search').value.trim();
+    if (search) url += '&search=' + encodeURIComponent(search);
     const res = await fetch(url, {headers: H});
+    if (!res.ok) throw new Error('Could not load jobs');
     const data = await res.json();
-    allJobs = data.jobs || data || [];
+    allJobs = data.jobs || [];
     wrap.innerHTML = buildJobTable(allJobs);
     document.getElementById('jobs-prev').disabled = jobsPage === 0;
-    document.getElementById('jobs-next').disabled = allJobs.length < jobsPageSize;
-    document.getElementById('jobs-page-info').textContent = 'Page ' + (jobsPage + 1);
+    document.getElementById('jobs-next').disabled = (jobsPage + 1) * jobsPageSize >= (data.total || 0);
+    document.getElementById('jobs-page-info').textContent = 'Page ' + (jobsPage + 1) + ' · ' + (data.total || 0) + ' jobs';
   } catch { wrap.innerHTML = '<p style="color:var(--muted);font-size:13px;text-align:center;padding:30px">Error loading jobs.</p>'; }
 }
 
 function filterJobs() {
-  const q = document.getElementById('jobs-search').value.toLowerCase();
-  const filtered = allJobs.filter(j => j.id.toLowerCase().includes(q) || (j.type||'').toLowerCase().includes(q));
-  document.getElementById('jobs-table-wrap').innerHTML = buildJobTable(filtered);
+  clearTimeout(jobsSearchTimer);
+  jobsPage = 0;
+  jobsSearchTimer = setTimeout(loadJobs, 250);
 }
 
 function buildJobTable(jobs) {
@@ -1863,10 +1892,10 @@ function buildJobTable(jobs) {
   const statusClass = s => ({completed:'good',failed:'bad',processing:'info',recurring:'info',pending:'',paused:'warn'}[s] || '');
   return '<table><thead><tr><th>ID</th><th>Type</th><th>Status</th><th>Priority</th><th>Progress</th><th>Created</th><th></th></tr></thead><tbody>'
     + jobs.map(j => '<tr>'
-      + '<td class="job-id">' + (j.id||'').substring(0,12) + '…</td>'
-      + '<td>' + (j.type||'—') + '</td>'
-      + '<td><span class="pill ' + statusClass(j.status) + '">' + (j.status||'—') + '</span></td>'
-      + '<td style="text-transform:capitalize">' + (j.priority||'—') + '</td>'
+      + '<td class="job-id">' + escHtml((j.id||'').substring(0,12)) + '…</td>'
+      + '<td>' + escHtml(j.type||'—') + '</td>'
+      + '<td><span class="pill ' + statusClass(j.status) + '">' + escHtml(j.status||'—') + '</span></td>'
+      + '<td style="text-transform:capitalize">' + escHtml(j.priority||'—') + '</td>'
       + '<td><div class="progress-bar-outer"><div class="progress-bar-inner" style="width:' + (j.progress||0) + '%"></div></div><span style="font-size:10px;color:var(--muted)">' + Math.round(j.progress||0) + '%</span></td>'
       + '<td style="color:var(--muted);font-size:11px">' + fmtTime(j.created_at) + '</td>'
       + '<td><div class="action-btns">'
@@ -1882,16 +1911,17 @@ async function loadDLQ() {
   wrap.innerHTML = '<p style="color:var(--muted);font-size:13px;text-align:center;padding:30px">Loading...</p>';
   try {
     const res = await fetch('/api/v1/dlq', {headers: H});
+    if (!res.ok) throw new Error('Could not load DLQ');
     const data = await res.json();
     const jobs = data.jobs || data || [];
     if (!jobs.length) { wrap.innerHTML = '<p style="color:var(--good);font-size:13px;text-align:center;padding:30px"><i class="fas fa-circle-check"></i> Dead Letter Queue is empty.</p>'; return; }
     wrap.innerHTML = '<table><thead><tr><th>ID</th><th>Type</th><th>Retries</th><th>Failed At</th><th>Error</th><th></th></tr></thead><tbody>'
       + jobs.map(j => '<tr>'
-        + '<td class="job-id">' + (j.id||'').substring(0,12) + '…</td>'
-        + '<td>' + (j.type||'—') + '</td>'
+        + '<td class="job-id">' + escHtml((j.id||'').substring(0,12)) + '…</td>'
+        + '<td>' + escHtml(j.type||'—') + '</td>'
         + '<td style="color:var(--bad)">' + (j.attempts||j.retries||0) + '</td>'
         + '<td style="font-size:11px;color:var(--muted)">' + fmtTime(j.updated_at) + '</td>'
-        + '<td style="font-size:11px;color:var(--muted);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (extractError(j)) + '</td>'
+        + '<td style="font-size:11px;color:var(--muted);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escHtml(extractError(j)) + '</td>'
         + '<td><div class="action-btns">'
         + '<button class="btn btn-sm btn-secondary" title="Replay" onclick="replayJob(\'' + j.id + '\')"><i class="fas fa-rotate"></i> Replay</button>'
         + '<button class="btn btn-sm btn-danger" title="Delete" onclick="deleteFromDLQ(\'' + j.id + '\')"><i class="fas fa-trash"></i></button>'
@@ -1933,21 +1963,23 @@ async function viewJob(id) {
   document.getElementById('job-modal-actions').innerHTML = '';
   try {
     const res = await fetch('/api/v1/jobs/' + id, {headers: H});
+    if (!res.ok) throw new Error('Could not load job');
     const j = await res.json();
     const statusClass = s => ({completed:'good',failed:'bad',processing:'info',recurring:'info',pending:'',paused:'warn'}[s] || '');
     document.getElementById('job-modal-body').innerHTML =
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">'
-      + kv('ID', '<code style="color:var(--accent2);font-size:11px">' + j.id + '</code>')
-      + kv('Type', j.type)
-      + kv('Status', '<span class="pill ' + statusClass(j.status) + '">' + j.status + '</span>')
-      + kv('Priority', j.priority)
+      + kv('ID', '<code style="color:var(--accent2);font-size:11px">' + escHtml(j.id) + '</code>')
+      + kv('Type', escHtml(j.type))
+      + kv('Status', '<span class="pill ' + statusClass(j.status) + '">' + escHtml(j.status) + '</span>')
+      + kv('Priority', escHtml(j.priority))
       + kv('Attempts', (j.attempts||j.retries||0) + ' / ' + (j.max_attempts||j.max_retries||3))
       + kv('Progress', Math.round(j.progress||0) + '%')
       + kv('Created', fmtTime(j.created_at))
-      + (j.cron_expr ? kv('Cron', j.cron_expr) : kv('Updated', fmtTime(j.updated_at)))
+      + (j.cron_expr ? kv('Cron', escHtml(j.cron_expr)) : kv('Updated', escHtml(fmtTime(j.updated_at))))
       + '</div>'
-      + '<div style="margin-bottom:12px"><div class="section-title">Payload</div><pre>' + JSON.stringify(j.payload||{}, null, 2) + '</pre></div>'
-      + (j.result ? '<div><div class="section-title">Result</div><pre>' + JSON.stringify(j.result, null, 2) + '</pre></div>' : '');
+      + '<div style="margin-bottom:12px"><div class="section-title">Payload</div><pre>' + escHtml(JSON.stringify(j.payload||{}, null, 2)) + '</pre></div>'
+      + (j.result !== undefined && j.result !== null ? '<div><div class="section-title">Result</div><pre>' + escHtml(JSON.stringify(j.result, null, 2)) + '</pre></div>' : '')
+      + (j.error_history && j.error_history.length ? '<div><div class="section-title">Last error</div><pre>' + escHtml(j.error_history[j.error_history.length-1].error || '') + '</pre></div>' : '');
 
     const acts = document.getElementById('job-modal-actions');
     if (j.status === 'pending' || j.status === 'processing') {
@@ -1971,23 +2003,26 @@ function closeJobModalIfOutside(e) { if (e.target.id === 'job-modal') closeJobMo
 async function cancelJob(id) {
   if (!confirm('Cancel this job?')) return;
   try {
-    await fetch('/jobs/' + id + '/cancel', {method:'POST', headers: H});
+    const res = await fetch('/jobs/' + id + '/cancel', {method:'POST', headers: H});
+    if (!res.ok) throw new Error('Cancel failed (HTTP ' + res.status + ')');
     showToast('Job cancelled', 'success'); closeJobModal(); loadJobs();
-  } catch { showToast('Cancel failed', 'error'); }
+  } catch(e) { showToast(e.message, 'error'); }
 }
 
 async function pauseJob(id) {
   try {
-    await fetch('/jobs/' + id + '/pause', {method:'POST', headers: H});
+    const res = await fetch('/jobs/' + id + '/pause', {method:'POST', headers: H});
+    if (!res.ok) throw new Error('Pause failed (HTTP ' + res.status + ')');
     showToast('Job paused', 'success'); closeJobModal(); loadJobs();
-  } catch { showToast('Pause failed', 'error'); }
+  } catch(e) { showToast(e.message, 'error'); }
 }
 
 async function resumeJob(id) {
   try {
-    await fetch('/jobs/' + id + '/resume', {method:'POST', headers: H});
+    const res = await fetch('/jobs/' + id + '/resume', {method:'POST', headers: H});
+    if (!res.ok) throw new Error('Resume failed (HTTP ' + res.status + ')');
     showToast('Job resumed', 'success'); closeJobModal(); loadJobs();
-  } catch { showToast('Resume failed', 'error'); }
+  } catch(e) { showToast(e.message, 'error'); }
 }
 
 // ── Submit Job ────────────────────────────────────────────────────────
@@ -2045,7 +2080,10 @@ async function submitJob() {
   try {
     const res = await fetch('/jobs', {method:'POST', headers: H, body: JSON.stringify(body)});
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Submit failed');
+    if (!res.ok) {
+      if (data.job_id) throw new Error((data.error || 'Queue delivery unconfirmed') + ' Saved job ID: ' + data.job_id);
+      throw new Error(data.error || 'Submit failed');
+    }
     document.getElementById('new-job-id').textContent = data.id || data.job_id;
     document.getElementById('submit-success').classList.remove('hidden');
     showToast('Job submitted!', 'success');
@@ -2060,17 +2098,13 @@ async function submitJob() {
 function showSubmitAlert(msg, type) {
   const el = document.getElementById('submit-alert');
   el.className = 'alert ' + type;
-  el.innerHTML = '<i class="fas fa-circle-exclamation"></i> ' + msg;
+  el.innerHTML = '<i class="fas fa-circle-exclamation"></i> ' + escHtml(msg);
 }
 
 function resetSubmitForm() {
   payloadFormMode = 'form';
-  document.getElementById('payload-form-fields').classList.remove('hidden');
-  document.getElementById('payload-json-wrap').classList.add('hidden');
-  document.getElementById('payload-form-desc').classList.remove('hidden');
-  document.getElementById('payload-mode-toggle').innerHTML = '<i class="fas fa-code"></i> JSON editor';
   document.getElementById('job-payload').value = '';
-  renderPayloadForm();
+  onJobTypeChange();
   document.getElementById('correlation-id').value = '';
   document.getElementById('dedup-key').value = '';
   document.getElementById('run-at').value = '';
@@ -2087,12 +2121,13 @@ async function loadWebhooks() {
   const list = document.getElementById('webhooks-list');
   try {
     const res = await fetch('/api/v1/webhooks', {headers: H});
+    if (!res.ok) throw new Error('Could not load webhooks');
     const data = await res.json();
     const hooks = data.webhooks || data || [];
     if (!hooks.length) { list.innerHTML = '<p style="color:var(--muted);font-size:13px;text-align:center;padding:30px">No webhooks registered yet.</p>'; return; }
     list.innerHTML = '<div class="webhook-list">' + hooks.map(h =>
       '<div class="webhook-card">'
-      + '<div class="wh-info"><div class="wh-url">' + h.url + '</div><div class="wh-events">' + (h.events||[]).join(', ') + '</div></div>'
+      + '<div class="wh-info"><div class="wh-url">' + escHtml(h.url) + '</div><div class="wh-events">' + escHtml((h.events||[]).join(', ')) + '</div></div>'
       + '<button class="btn btn-sm btn-danger" onclick="deleteWebhook(\'' + h.id + '\')"><i class="fas fa-trash"></i></button>'
       + '</div>'
     ).join('') + '</div>';
@@ -2130,14 +2165,15 @@ async function saveWebhook() {
 async function deleteWebhook(id) {
   if (!confirm('Delete this webhook?')) return;
   try {
-    await fetch('/api/v1/webhooks/' + id, {method:'DELETE', headers: H});
+    const res = await fetch('/api/v1/webhooks/' + id, {method:'DELETE', headers: H});
+    if (!res.ok) throw new Error('Delete failed (HTTP ' + res.status + ')');
     showToast('Webhook deleted', 'success'); loadWebhooks();
-  } catch { showToast('Delete failed', 'error'); }
+  } catch(e) { showToast(e.message, 'error'); }
 }
 
 function showModalAlert(el, msg) {
   el.className = 'alert error';
-  el.innerHTML = '<i class="fas fa-circle-exclamation"></i> ' + msg;
+  el.innerHTML = '<i class="fas fa-circle-exclamation"></i> ' + escHtml(msg);
 }
 
 // ── API Key Page ───────────────────────────────────────────────────────
@@ -2158,14 +2194,17 @@ async function loadJobTypes() {
     const types = data.job_types || [];
     jobTypeRegistry = {};
     types.forEach(t => { jobTypeRegistry[t.name] = t; });
-    sel.innerHTML = types.map(t => {
+    sel.replaceChildren(...types.map(t => {
       const label = t.built_in && t.name === 'email'
-        ? t.name + ' — Simulated email (no real SMTP)'
+        ? t.name + ' — Email handler'
         : t.name + (t.description ? ' — ' + t.description : '');
-      return '<option value="'+t.name+'" data-handler="'+(t.handler||t.name)+'">'+label+'</option>';
-    }).join('');
+      const option = document.createElement('option');
+      option.value = t.name;
+      option.textContent = label;
+      return option;
+    }));
     sel.onchange = onJobTypeChange;
-    renderPayloadForm();
+    onJobTypeChange();
   } catch {}
 }
 
@@ -2174,7 +2213,7 @@ function toggleKeyVis() {
   const box = document.getElementById('key-display-box');
   const icon = document.getElementById('key-vis-icon');
   if (keyVisible) {
-    box.innerHTML = '<span style="word-break:break-all">' + KEY + '</span><button class="btn btn-sm btn-secondary" style="position:absolute;top:10px;right:10px" onclick="toggleKeyVis()"><i class="fas fa-eye-slash" id="key-vis-icon"></i></button>';
+    box.innerHTML = '<span style="word-break:break-all">' + escHtml(KEY) + '</span><button class="btn btn-sm btn-secondary" style="position:absolute;top:10px;right:10px" onclick="toggleKeyVis()"><i class="fas fa-eye-slash" id="key-vis-icon"></i></button>';
   } else {
     box.innerHTML = '<span class="masked">' + '•'.repeat(40) + '</span><button class="btn btn-sm btn-secondary" style="position:absolute;top:10px;right:10px" onclick="toggleKeyVis()"><i class="fas fa-eye" id="key-vis-icon"></i></button>';
   }
@@ -2206,6 +2245,10 @@ function logout() {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────
+function escHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
 function fmtTime(ts) {
   if (!ts) return '—';
   try { return new Date(ts).toLocaleString(); } catch { return ts; }
@@ -2215,7 +2258,7 @@ function showToast(msg, type='info') {
   const icon = {success:'circle-check', error:'circle-exclamation', info:'circle-info'}[type] || 'circle-info';
   const t = document.createElement('div');
   t.className = 'toast ' + type;
-  t.innerHTML = '<i class="fas fa-' + icon + '"></i> ' + msg;
+  t.innerHTML = '<i class="fas fa-' + icon + '"></i> ' + escHtml(msg);
   document.body.appendChild(t);
   setTimeout(() => { t.style.opacity='0'; t.style.transition='opacity .3s'; setTimeout(() => t.remove(), 300); }, 3000);
 }

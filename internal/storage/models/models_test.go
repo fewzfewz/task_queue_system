@@ -111,6 +111,44 @@ func TestRedisStoreListJobsAndQueueLengths(t *testing.T) {
 	}
 }
 
+func TestSearchJobsFiltersAndPaginatesAcrossStores(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+	stores := map[string]Store{"memory": NewInMemoryStore(), "redis": NewRedisStore(rdb)}
+	now := time.Now().UTC()
+	for name, store := range stores {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			for i, item := range []struct{ id, tenant, text string }{
+				{"job-old", "tenant-a", "Report ready"},
+				{"job-new", "tenant-a", "Monthly report"},
+				{"job-other", "tenant-b", "Secret report"},
+			} {
+				job := &jobs.Job{ID: item.id, Type: "notify", TenantID: item.tenant, Payload: map[string]interface{}{"message": item.text}, Status: jobs.StatusPending, CreatedAt: now.Add(time.Duration(i) * time.Minute), UpdatedAt: now}
+				if err := store.Save(ctx, job); err != nil {
+					t.Fatal(err)
+				}
+			}
+			filter := JobFilter{TenantID: "tenant-a", SearchQuery: "REPORT", Limit: 1, Offset: 0}
+			first, err := store.SearchJobs(ctx, filter)
+			if err != nil || len(first) != 1 || first[0].ID != "job-new" {
+				t.Fatalf("first page = %+v, %v", first, err)
+			}
+			filter.Offset = 1
+			second, err := store.SearchJobs(ctx, filter)
+			if err != nil || len(second) != 1 || second[0].ID != "job-old" {
+				t.Fatalf("second page = %+v, %v", second, err)
+			}
+			count, err := store.CountJobs(ctx, filter)
+			if err != nil || count != 2 {
+				t.Fatalf("matching count = %d, %v", count, err)
+			}
+		})
+	}
+}
+
 func TestRedisStoreDependentJobsBecomeReadyAfterParentsComplete(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()

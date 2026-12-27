@@ -556,7 +556,7 @@ const appHTML = `<!DOCTYPE html>
               <div>
                 <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
                   <span id="admin-payload-title">Job Payload</span>
-                  <button type="button" class="btn-secondary btn-sm" onclick="adminTogglePayloadMode()" style="font-size:11px"><i class="fas fa-code"></i> JSON</button>
+                  <button type="button" class="btn-secondary btn-sm" id="admin-payload-toggle" onclick="adminTogglePayloadMode()" style="font-size:11px"><i class="fas fa-code"></i> JSON</button>
                 </div>
                 <div id="admin-payload-fields"></div>
                 <div id="admin-payload-json-wrap" class="hidden">
@@ -748,23 +748,27 @@ const appHTML = `<!DOCTYPE html>
           <div class="section-card">
             <div class="section-title"><i class="fas fa-tags"></i> Register Custom Job Type</div>
             <p style="font-size:13px;color:var(--muted);margin-bottom:14px">
-              Built-in types: <code>email</code> (simulated SMTP), <code>image</code> (image processing), <code>http</code> (HTTP callback).
-              Register custom types that delegate to the <code>http</code> handler for real-world integrations.
+              Built-in types: <code>email</code> (SMTP when configured), <code>image</code> (image processing), <code>http</code> (HTTP callback).
+              For an external worker, choose <code>http</code> and provide a worker URL and dispatch token.
             </p>
             <div class="grid-4">
               <div class="form-group"><label>Name</label><input id="jt-name" placeholder="slack-notify" /></div>
-              <div class="form-group"><label>Handler</label><select id="jt-handler"><option value="http">http</option><option value="email">email</option><option value="image">image</option></select></div>
+              <div class="form-group"><label>Handler</label><select id="jt-handler" onchange="toggleExternalWorkerFields()"><option value="http">http</option><option value="email">email</option><option value="image">image</option></select></div>
               <div class="form-group"><label>Concurrency</label><input type="number" id="jt-limit" placeholder="0 (unlimited)" value="0" /></div>
               <div class="form-group"><label>Payload Hint</label><input id="jt-hint" placeholder='{"url":"https://..."}' /></div>
             </div>
             <div class="form-group"><label>Description</label><input id="jt-desc" placeholder="Send Slack notification via webhook" /></div>
+            <div id="jt-external-fields" class="grid-2">
+              <div class="form-group"><label>External worker URL (optional)</label><input id="jt-endpoint" type="url" placeholder="http://python-worker:5050/ml_inference" /></div>
+              <div class="form-group"><label>Dispatch token</label><input id="jt-token" type="password" autocomplete="new-password" placeholder="Required with worker URL" /></div>
+            </div>
             <button class="btn-primary" data-admin onclick="createJobType()"><i class="fas fa-plus"></i> Add Job Type</button>
           </div>
           <div class="section-card">
             <div class="section-title"><i class="fas fa-list"></i> Available Job Types</div>
             <table>
               <thead><tr><th>Name</th><th>Handler</th><th>Limit</th><th>Description</th><th>Built-in</th><th></th></tr></thead>
-              <tbody id="jt-body"><tr><td colspan="5"><div class="state-box empty"><i class="fas fa-tags"></i> No job types loaded yet.</div></td></tr></tbody>
+              <tbody id="jt-body"><tr><td colspan="6"><div class="state-box empty"><i class="fas fa-tags"></i> No job types loaded yet.</div></td></tr></tbody>
             </table>
           </div>
         </div>
@@ -1046,6 +1050,7 @@ const appHTML = `<!DOCTYPE html>
       }).join('');
     }
     function adminTogglePayloadMode() {
+      if (adminJobTypeRegistry[document.getElementById('create-type').value]?.external) return;
       adminPayloadMode = adminPayloadMode === 'form' ? 'json' : 'form';
       const showJson = adminPayloadMode === 'json';
       document.getElementById('admin-payload-fields').classList.toggle('hidden', showJson);
@@ -1054,7 +1059,20 @@ const appHTML = `<!DOCTYPE html>
       else adminRenderPayloadForm();
     }
     function adminOnJobTypeChange() {
-      if (adminPayloadMode === 'form') adminRenderPayloadForm();
+      const type = document.getElementById('create-type').value;
+      const external = !!adminJobTypeRegistry[type]?.external;
+      document.getElementById('admin-payload-toggle').classList.toggle('hidden', external);
+      if (external) {
+        adminPayloadMode = 'json';
+        document.getElementById('admin-payload-title').textContent = 'External worker payload';
+        document.getElementById('admin-payload-fields').classList.add('hidden');
+        document.getElementById('admin-payload-json-wrap').classList.remove('hidden');
+        document.getElementById('create-payload').value = '{}';
+        return;
+      }
+      adminRenderPayloadForm();
+      document.getElementById('admin-payload-fields').classList.toggle('hidden', adminPayloadMode === 'json');
+      document.getElementById('admin-payload-json-wrap').classList.toggle('hidden', adminPayloadMode !== 'json');
     }
     function adminParseHeaders(raw) {
       raw = (raw||'').trim(); if (!raw) return undefined;
@@ -1107,6 +1125,7 @@ const appHTML = `<!DOCTYPE html>
       } else {
         body.payload = adminCollectPayload();
       }
+      if (!body.payload || typeof body.payload !== 'object' || Array.isArray(body.payload)) { toast('Payload must be a JSON object','error'); return; }
       const out=await api('/jobs',{method:'POST',body:JSON.stringify(body)});
       document.getElementById('create-output').innerText=JSON.stringify(out,null,2);
       if(out&&out._ok&&out.id){toast('Job created: '+out.id);}else{toast((out&&out._error)||'Create failed','error');}
@@ -1608,12 +1627,12 @@ const appHTML = `<!DOCTYPE html>
           '<option value="'+esc(t.name)+'">'+esc(t.name)+(t.built_in?'':' (custom)')+'</option>'
         ).join('');
       }
-      adminRenderPayloadForm();
+      adminOnJobTypeChange();
       if(!list.length){body.innerHTML='<tr><td colspan="6">'+stateEmpty('fa-tags','No job types found.')+'</td></tr>';return;}
       body.innerHTML=list.map(jt=>
         '<tr>'+
         '<td><span class="pill blue">'+esc(jt.name)+'</span></td>'+
-        '<td style="font-family:monospace;font-size:12px;">'+esc(jt.handler||jt.name)+'</td>'+
+        '<td style="font-family:monospace;font-size:12px;">'+esc(jt.handler||jt.name)+(jt.external?' <span class="pill info">external</span>':'')+'</td>'+
         '<td><span class="pill '+(jt.concurrency_limit>0?'warn':'')+'">'+(jt.concurrency_limit>0?jt.concurrency_limit:'&infin;')+'</span></td>'+
         '<td style="color:var(--muted);font-size:12px;">'+esc(jt.description||'')+'</td>'+
         '<td>'+(jt.built_in?'<span class="pill good">yes</span>':'<span class="pill">custom</span>')+'</td>'+
@@ -1629,12 +1648,22 @@ const appHTML = `<!DOCTYPE html>
         payload_hint:document.getElementById('jt-hint').value.trim()
       };
       if(!body.name){toast('Name is required','warn');return;}
+      if(body.handler==='http') {
+        body.endpoint_url=document.getElementById('jt-endpoint').value.trim();
+        body.dispatch_token=document.getElementById('jt-token').value.trim();
+        if (!!body.endpoint_url !== !!body.dispatch_token) { toast('Worker URL and dispatch token are both required','error'); return; }
+      }
       const out=await api(API_BASE+'/job-types',{method:'POST',body:JSON.stringify(body)});
       if(!out||out._ok===false){toast((out&&out._error)||'Create failed','error');return;}
       document.getElementById('jt-name').value='';
       document.getElementById('jt-desc').value='';
       document.getElementById('jt-hint').value='';
+      document.getElementById('jt-endpoint').value='';
+      document.getElementById('jt-token').value='';
       loadJobTypes(); toast('Job type registered');
+    }
+    function toggleExternalWorkerFields() {
+      document.getElementById('jt-external-fields').classList.toggle('hidden', document.getElementById('jt-handler').value !== 'http');
     }
     async function editJobTypeLimit(name, current) {
       const p = prompt('Set concurrency limit for '+name+' (0 = unlimited):', current);

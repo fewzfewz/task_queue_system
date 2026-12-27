@@ -30,6 +30,7 @@ type JobType struct {
 	DispatchToken    string    `json:"dispatch_token,omitempty"`
 	PayloadHint      string    `json:"payload_hint,omitempty"`
 	BuiltIn          bool      `json:"built_in,omitempty"`
+	External         bool      `json:"external,omitempty"`
 	ConcurrencyLimit int       `json:"concurrency_limit,omitempty"`
 	Paused           bool      `json:"paused,omitempty"`
 	CreatedAt        time.Time `json:"created_at,omitempty"`
@@ -106,6 +107,7 @@ func (s *Store) CreateWithEndpoint(ctx context.Context, name, description, handl
 
 // PublicCopy removes private dispatch settings from API responses.
 func (j JobType) PublicCopy() JobType {
+	j.External = j.EndpointURL != ""
 	j.EndpointURL = ""
 	j.DispatchToken = ""
 	return j
