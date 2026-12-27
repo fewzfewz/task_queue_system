@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	stderrors "errors"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -185,6 +187,38 @@ func TestCreateJob_Valid(t *testing.T) {
 	}
 	if stored.Type != "email" {
 		t.Fatalf("expected job type 'email', got '%s'", stored.Type)
+	}
+}
+
+func TestCreateJob_UnconfirmedDeliveryCanBeReconciled(t *testing.T) {
+	store := models.NewInMemoryStore()
+	shouldFail := true
+	enqueues := 0
+	q := &mockQueue{enqueueFunc: func(_ context.Context, _ *jobs.Job) error {
+		if shouldFail {
+			return fmt.Errorf("redis unavailable")
+		}
+		enqueues++
+		return nil
+	}}
+	svc := newService(q, store)
+	job, err := svc.CreateJob(context.Background(), "email", map[string]interface{}{"to": "a@b.com"}, nil, "medium", 3, "", "", "", "", "", 60, 1, "tenant-a", nil, "", nil, "", 0)
+	if err == nil || job == nil {
+		t.Fatalf("expected saved job and enqueue error, got job=%v err=%v", job, err)
+	}
+	if _, err := store.GetByID(context.Background(), job.ID); err != nil {
+		t.Fatalf("saved job was lost: %v", err)
+	}
+	job.CreatedAt = time.Now().Add(-2 * time.Minute)
+	if err := store.Save(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	shouldFail = false
+	if _, err := svc.ReconcilePendingDeliveries(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if enqueues != 1 {
+		t.Fatalf("expected one recovered delivery, got %d", enqueues)
 	}
 }
 
@@ -608,5 +642,23 @@ func TestJobService_CreateJobBatch_TenantIsolation(t *testing.T) {
 	}
 	if !errors.IsCode(err, errors.CodePermissionDenied) {
 		t.Fatalf("expected CodePermissionDenied, got %v", err)
+	}
+
+	// Case 3: a partially delivered batch identifies the failed member.
+	call := 0
+	q.enqueueFunc = func(_ context.Context, _ *jobs.Job) error {
+		call++
+		if call == 1 {
+			return fmt.Errorf("redis unavailable")
+		}
+		return nil
+	}
+	jobsOut, err = svc.CreateJobBatch(ctxA, batchReqs)
+	var deliveryErr *BatchEnqueueError
+	if !stderrors.As(err, &deliveryErr) || len(jobsOut) != 2 {
+		t.Fatalf("expected partial delivery with saved jobs, got jobs=%d err=%v", len(jobsOut), err)
+	}
+	if _, failed := deliveryErr.Failed[0]; !failed {
+		t.Fatalf("expected first batch job to be marked unconfirmed: %v", deliveryErr.Failed)
 	}
 }

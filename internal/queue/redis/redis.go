@@ -74,6 +74,21 @@ var promoteScheduledJobsScript = redis.NewScript(`
 	return count
 `)
 
+// Keep the queue entry and its delivery marker in one Redis operation. A
+// repeated submission (including an ambiguous network response) cannot add a
+// second copy to a list while the first copy is still waiting to run.
+var enqueueScript = redis.NewScript(`
+    if redis.call('SETNX', KEYS[1], 'queued') == 0 then
+        return 0
+    end
+    if ARGV[2] == 'scheduled' then
+        redis.call('ZADD', KEYS[2], ARGV[3], ARGV[1])
+    else
+        redis.call('LPUSH', KEYS[2], ARGV[1])
+    end
+    return 1
+`)
+
 // reclaimTimedOutJobsScript moves expired in-flight jobs back to priority lists.
 var reclaimTimedOutJobsScript = redis.NewScript(`
 	local inFlightKey = KEYS[1]
@@ -115,6 +130,7 @@ var reclaimTimedOutJobsScript = redis.NewScript(`
 				local partitionKey = targetKey .. ":" .. partition
 
 				redis.call('LPUSH', partitionKey, payload)
+						redis.call('SET', 'task_queue:queued:' .. id, 'queued')
 			end
 			redis.call('HDEL', payloadKey, id)
 			count = count + 1
@@ -231,6 +247,7 @@ var dequeueScript = redis.NewScript(`
 
 							redis.call('HSET', payloadsKey, jobId, updatedRaw)
 							redis.call('ZADD', inFlightKey, timeoutAt, jobId)
+						redis.call('DEL', 'task_queue:queued:' .. jobId)
 
 							if jobType ~= "" then
 								redis.call('ZADD', activeTypeKey, timeoutAt, jobId)
@@ -365,24 +382,19 @@ func (q *RedisQueue) Enqueue(ctx context.Context, job *jobs.Job) error {
 		return fmt.Errorf("queue: failed to serialise job %s: %w", job.ID, err)
 	}
 
+	targetKey, deliveryKind := q.getPartitionedKey(job.ID, job.Priority), "immediate"
 	if job.RunAt.After(time.Now()) {
-		// Scheduled job: put in ZSET with score = RunAt
-		if err := q.client.ZAdd(ctx, q.qDelayed, redis.Z{
-			Score:  float64(job.RunAt.Unix()),
-			Member: payload,
-		}).Err(); err != nil {
-			return fmt.Errorf("queue: ZADD failed for scheduled job %s: %w", job.ID, err)
-		}
-	} else {
-		// Immediate job: push to priority list
-		targetKey := q.getPartitionedKey(job.ID, job.Priority)
-		if err := q.client.LPush(ctx, targetKey, payload).Err(); err != nil {
-			return fmt.Errorf("queue: LPUSH failed for job %s: %w", job.ID, err)
-		}
+		targetKey, deliveryKind = q.qDelayed, "scheduled"
+	}
+	added, err := enqueueScript.Run(ctx, q.client,
+		[]string{"task_queue:queued:" + job.ID, targetKey},
+		payload, deliveryKind, job.RunAt.Unix()).Int()
+	if err != nil {
+		return fmt.Errorf("queue: enqueue failed for job %s: %w", job.ID, err)
 	}
 
 	// Increment total jobs counter only on initial enqueue (not retries).
-	if job.Retries == 0 {
+	if added == 1 && job.Retries == 0 {
 		q.client.Incr(ctx, q.metricsTotal)
 	}
 

@@ -89,6 +89,32 @@ func TestGetPartitionedKey(t *testing.T) {
 	}
 }
 
+func TestEnqueueDoesNotDuplicateWaitingJob(t *testing.T) {
+	mr, q, rdb, ctx := newTestQueue(t)
+	defer mr.Close()
+	job := jobs.NewJob("email", map[string]interface{}{"to": "a@b.com"}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+	for i := 0; i < 2; i++ {
+		if err := q.Enqueue(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	length, err := rdb.LLen(ctx, q.getPartitionedKey(job.ID, job.Priority)).Result()
+	if err != nil || length != 1 {
+		t.Fatalf("expected one waiting copy, got %d, error %v", length, err)
+	}
+	got, err := q.Dequeue(ctx)
+	if err != nil || got == nil || got.ID != job.ID {
+		t.Fatalf("expected dequeue of %s, got %v, error %v", job.ID, got, err)
+	}
+	if err := q.Enqueue(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	length, err = rdb.LLen(ctx, q.getPartitionedKey(job.ID, job.Priority)).Result()
+	if err != nil || length != 1 {
+		t.Fatalf("expected retry to queue once after dequeue, got %d, error %v", length, err)
+	}
+}
+
 func TestGetFairPartitionKeys(t *testing.T) {
 	mr, q, _, _ := newTestQueue(t)
 	defer mr.Close()

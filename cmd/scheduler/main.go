@@ -291,6 +291,10 @@ func (d *defaultMaintenanceExecutor) ReconcileDeferredJobs(ctx context.Context) 
 	return d.svc.ReconcileDeferredJobs(ctx)
 }
 
+func (d *defaultMaintenanceExecutor) ReconcilePendingDeliveries(ctx context.Context) (int, error) {
+	return d.svc.ReconcilePendingDeliveries(ctx)
+}
+
 func (d *defaultMaintenanceExecutor) RecurringJobsDue(ctx context.Context) (int, error) {
 	return d.svc.RecurringJobsDue(ctx)
 }
@@ -360,6 +364,18 @@ func runMaintenanceTick(ctx context.Context, exec MaintenanceExecutor, elector *
 
 	// 5. Job Archiving (run every ~1 hour / 2400 ticks)
 	tickCount++
+	if tickCount%20 == 0 {
+		if reconciler, ok := exec.(interface {
+			ReconcilePendingDeliveries(context.Context) (int, error)
+		}); ok {
+			checked, err := reconciler.ReconcilePendingDeliveries(ctx)
+			if err != nil {
+				log.Error("pending delivery reconciliation failed", "error", err)
+			} else if checked > 0 {
+				log.Info("pending deliveries checked", "count", checked)
+			}
+		}
+	}
 	if cfg.ArchiveAgeDays > 0 && tickCount%2400 == 0 {
 		archived, err := exec.ArchiveOldJobs(ctx, time.Duration(cfg.ArchiveAgeDays)*24*time.Hour)
 		if err != nil {

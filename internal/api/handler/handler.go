@@ -157,6 +157,12 @@ func (h *JobHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 
 	job, err := h.service.CreateJob(r.Context(), req.Type, req.Payload, req.Labels, req.Priority, req.MaxRetries, req.BackoffAlgorithm, req.BackoffJitter, req.CronExpr, req.RunAt, req.CorrelationID, req.Timeout, req.Version, req.TenantID, webhookConfig, req.DedupKey, req.Dependencies, req.ShardKey, req.TTLSeconds)
 	if err != nil {
+		if job != nil {
+			h.writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+				"code": "ENQUEUE_UNCONFIRMED", "error": "job saved but queue delivery was not confirmed; check its status before retrying", "job_id": job.ID,
+			})
+			return
+		}
 		h.writeAppError(w, err)
 		return
 	}
@@ -269,15 +275,26 @@ func (h *JobHandler) CreateJobBatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	createdJobs, err := h.service.CreateJobBatch(r.Context(), batchReqs)
-	if err != nil {
+	var deliveryErr *service.BatchEnqueueError
+	if err != nil && !errors.As(err, &deliveryErr) {
 		h.writeError(w, http.StatusInternalServerError, apperr.CodeInternal, "failed to create batch: "+err.Error())
 		return
 	}
 
 	for i, j := range createdJobs {
+		if deliveryErr != nil {
+			if _, failed := deliveryErr.Failed[i]; failed {
+				res.Failed = append(res.Failed, dto.BatchJobError{Index: i, JobID: j.ID, Error: "job saved but queue delivery was not confirmed"})
+				continue
+			}
+		}
 		res.Successful = append(res.Successful, dto.BatchJobResult{Index: i, Job: ptr(dto.FromJob(j))})
 	}
 
+	if deliveryErr != nil {
+		h.writeJSON(w, http.StatusMultiStatus, res)
+		return
+	}
 	h.writeJSON(w, http.StatusOK, res)
 }
 

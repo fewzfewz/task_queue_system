@@ -48,6 +48,14 @@ type JobService struct {
 	sseBroker    *sse.Broker
 }
 
+// BatchEnqueueError identifies jobs saved successfully but not confirmed in the
+// active queue. They remain available for scheduler reconciliation.
+type BatchEnqueueError struct {
+	Failed map[int]error
+}
+
+func (e *BatchEnqueueError) Error() string { return "one or more batch jobs could not be enqueued" }
+
 // SetSSEBroker attaches an SSE broker for real-time job event streaming.
 func (s *JobService) SetSSEBroker(b *sse.Broker) { s.sseBroker = b }
 
@@ -122,7 +130,6 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 
 	var batch []*jobs.Job
 	now := time.Now().UTC()
-	var toEnqueue []*jobs.Job
 
 	for _, req := range requests {
 		jobTenant := req.TenantID
@@ -173,24 +180,27 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 		}
 
 		batch = append(batch, j)
-		if len(req.Dependencies) == 0 {
-			toEnqueue = append(toEnqueue, j)
-		}
 	}
 
 	if err := s.store.SaveBatch(ctx, batch); err != nil {
 		return nil, apperr.NewInternal("failed to persist job batch", err)
 	}
 
-	if len(toEnqueue) > 0 {
-		for _, j := range toEnqueue {
-			if err := s.queue.Enqueue(ctx, j); err != nil {
-				s.logger.Error("failed to enqueue batch member to active queue", "error", err)
-			}
+	failed := make(map[int]error)
+	for i, j := range batch {
+		if len(j.Dependencies) > 0 {
+			continue
+		}
+		if err := s.queue.Enqueue(ctx, j); err != nil {
+			s.logger.Error("failed to enqueue batch member to active queue", "job_id", j.ID, "error", err)
+			failed[i] = err
 		}
 	}
 	for _, j := range batch {
 		s.publishWebhookEvent(ctx, j, "created", map[string]interface{}{"job_id": j.ID})
+	}
+	if len(failed) > 0 {
+		return batch, &BatchEnqueueError{Failed: failed}
 	}
 	return batch, nil
 }
@@ -307,7 +317,7 @@ func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[
 	if job.Status != jobs.StatusRecurring && allMet {
 		if err := s.queue.Enqueue(ctx, job); err != nil {
 			s.logger.Error("failed to enqueue job", "job_id", job.ID, "error", err)
-			return nil, apperr.NewInternal("failed to enqueue job", err)
+			return job, apperr.NewInternal("failed to enqueue job", err)
 		}
 	}
 
@@ -353,6 +363,50 @@ func (s *JobService) Dequeue(ctx context.Context) (*jobs.Job, error) {
 // Enqueue proxies the enqueue request to the underlying queue.
 func (s *JobService) Enqueue(ctx context.Context, job *jobs.Job) error {
 	return s.queue.Enqueue(ctx, job)
+}
+
+// ReconcilePendingDeliveries repairs records saved before queue delivery failed
+// or its acknowledgement was lost. RedisQueue.Enqueue is idempotent for jobs
+// already waiting in a priority list or the delayed set.
+func (s *JobService) ReconcilePendingDeliveries(ctx context.Context) (int, error) {
+	const pageSize = 100
+	cutoff := time.Now().UTC().Add(-time.Minute)
+	var recovered int
+	for page := 0; page < 20; page++ {
+		candidates, err := s.store.ListJobs(ctx, "", string(jobs.StatusPending), "", pageSize, page*pageSize)
+		if err != nil {
+			return recovered, err
+		}
+		for _, j := range candidates {
+			if j.CreatedAt.After(cutoff) || j.CronExpr != "" {
+				continue
+			}
+			if len(j.Dependencies) > 0 {
+				deps, err := s.store.GetByIDs(ctx, j.Dependencies)
+				if err != nil || len(deps) != len(j.Dependencies) {
+					continue
+				}
+				ready := true
+				for _, dep := range deps {
+					if dep.Status != jobs.StatusCompleted {
+						ready = false
+						break
+					}
+				}
+				if !ready {
+					continue
+				}
+			}
+			if err := s.queue.Enqueue(ctx, j); err != nil {
+				return recovered, fmt.Errorf("reconcile job %s: %w", j.ID, err)
+			}
+			recovered++
+		}
+		if len(candidates) < pageSize {
+			break
+		}
+	}
+	return recovered, nil
 }
 
 // Ack proxies the acknowledgement to the underlying queue.

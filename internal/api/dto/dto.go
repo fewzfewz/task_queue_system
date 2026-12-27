@@ -179,6 +179,7 @@ type BatchJobResult struct {
 
 type BatchJobError struct {
 	Index int    `json:"index"`
+	JobID string `json:"job_id,omitempty"`
 	Error string `json:"error"`
 }
 
