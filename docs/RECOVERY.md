@@ -8,6 +8,10 @@ ports and removes them when the check finishes.
 
 ## Decide the recovery contract
 
+The repository's [reference production contract](PRODUCTION_CONTRACT.md)
+sets 5-minute RPO and 60-minute RTO qualification targets. Record the
+deployment-specific implementation and owners here before production use.
+
 Record these values with the owning team before production use:
 
 | Decision | Value to set |

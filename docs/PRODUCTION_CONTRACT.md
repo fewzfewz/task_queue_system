@@ -1,0 +1,45 @@
+# Production service contract
+
+This is the repository's reference production profile. Deployment owners must
+record their chosen provider, endpoint, backup destination, and responsible
+on-call team before putting a tenant on the service. The targets below are
+acceptance criteria; the local benchmark and recovery drill do not prove that a
+production cluster meets them.
+
+| Decision | Reference contract |
+|---|---|
+| Redis topology | A managed primary with replica failover behind a stable endpoint, or a tested Redis Sentinel topology. Redis Cluster is outside the supported production profile because the queue's multi-key scripts have not been qualified for Cluster slots. The bundled single-node Redis is for development and evaluation. |
+| Authoritative job store | PostgreSQL with `STORE_BACKEND=postgres`, managed HA, and point-in-time recovery. Redis holds scheduling and queue state. `dual` is a migration mode, not the steady-state profile. |
+| Delivery guarantee | At-least-once execution for accepted, persisted jobs while the authoritative store and its recovery point remain available. An `ENQUEUE_UNCONFIRMED` response includes a saved job ID; the caller checks that ID instead of blindly resubmitting. No exactly-once execution or side-effect guarantee is offered. |
+| Duplicate behavior | A job may execute again after worker loss, timeout, retry, or recovery. Consumers must make side effects idempotent using the job ID or an application idempotency key. Tenant deduplication keys reduce duplicate submission only within their 24-hour window and do not prevent repeated execution. |
+| Retention | Finalized jobs remain in the active job store for 7 days (`ARCHIVE_AGE_DAYS=7`). PostgreSQL then moves them to `jobs_archive`. Archive and DLQ deletion are **not automated** today; the production owner must set and implement a legal retention limit before live use. Do not treat the 7-day active-store setting as a total deletion period. |
+| Capacity qualification | Demonstrate 1,000 accepted jobs/second sustained for 30 minutes, with a 2,000 jobs/second burst for 5 minutes and no unbounded outbox, queue, or DLQ growth. These are targets, not measured current capacity. |
+| Recovery objectives | Target RPO ≤ 5 minutes and RTO ≤ 60 minutes for loss of a data-store primary or a cluster. Backups, WAL/persistence settings, replication, and the full restore drill must demonstrate the targets. |
+
+## Acceptance and operating rules
+
+1. Return success only after the authoritative job record and delivery intent
+   are committed. A queue enqueue that cannot be confirmed must retain the
+   delivery intent and return the saved ID with `ENQUEUE_UNCONFIRMED`.
+2. A worker may execute a job more than once. Consumers acknowledge only after
+   their side effect is durably committed, and they use the job ID as an
+   idempotency key where possible. A retryable failure must not silently drop
+   the job.
+3. Keep PostgreSQL migrations and application versions compatible during an
+   upgrade. Restore rehearsal must use the same Redis and PostgreSQL major
+   versions and the same deployment topology as production.
+4. Alert when delivery intents remain pending, backups are stale, the DLQ
+   grows, or the recovery objectives are exceeded. Record measured throughput,
+   duplicate executions, RPO, and RTO in each qualification report.
+
+## Release gates still open
+
+- Prove the capacity target on the selected production topology and capture
+  latency, queue depth, outbox depth, worker utilization, and error rates.
+- Configure off-cluster immutable backups and PostgreSQL WAL archiving, then
+  demonstrate the RPO and RTO with a full restore and failover drill.
+- Implement and test archive and DLQ deletion against the approved retention
+  period. The current code only archives finalized PostgreSQL jobs.
+
+See [managed data stores](MANAGED_DATASTORES.md) for wiring and
+[backup and recovery](RECOVERY.md) for the isolated restore drill.
