@@ -20,6 +20,7 @@ import (
 	"task-queue-system/internal/api/dto"
 	"task-queue-system/internal/api/middleware"
 	"task-queue-system/internal/api/session"
+	"task-queue-system/internal/config"
 	apperr "task-queue-system/internal/errors"
 	"task-queue-system/internal/jobs"
 	"task-queue-system/internal/jobtypes"
@@ -44,6 +45,8 @@ type JobHandler struct {
 	sessions         session.Store
 	loginLimiter     *session.LoginLimiter
 	registerLimiter  *session.LoginLimiter
+	oidcClient       *oidcClient
+	oidcRequireSSO   bool
 	workerAddr       string
 	sseCheckInterval time.Duration
 }
@@ -90,6 +93,14 @@ func New(svc *service.JobService, logger *slog.Logger, apiKey, adminUsername, ad
 func (h *JobHandler) SetReadonlyCredentials(username, password string) {
 	h.readonlyUsername = username
 	h.readonlyPassword = password
+}
+
+// SetOIDC enables operator login through a configured OpenID Connect provider.
+func (h *JobHandler) SetOIDC(cfg *config.Config) {
+	h.oidcRequireSSO = cfg.OIDCRequireSSO
+	if cfg.OIDCIssuerURL != "" {
+		h.oidcClient = newOIDCClient(cfg)
+	}
 }
 
 // SSEBroker returns the SSE broker for wiring into other components.

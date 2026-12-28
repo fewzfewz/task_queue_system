@@ -37,3 +37,13 @@
 {{- if and (ne .Values.env.STORE_BACKEND "redis") .Values.networkPolicy.enabled (empty .Values.networkPolicy.postgresCIDRs) -}}
   {{- fail "PostgreSQL backend requires networkPolicy.postgresCIDRs when NetworkPolicy is enabled" -}}
 {{- end -}}
+{{- if .Values.env.OIDC_ISSUER_URL -}}
+  {{- if or (empty .Values.env.OIDC_CLIENT_ID) (empty .Values.env.OIDC_REDIRECT_URL) (and (empty .Values.env.OIDC_ADMIN_GROUP) (empty .Values.env.OIDC_VIEWER_GROUP)) -}}
+    {{- fail "OIDC requires client ID, redirect URL and at least one mapped group" -}}
+  {{- end -}}
+  {{- if and .Values.networkPolicy.enabled (empty .Values.networkPolicy.oidcEgressCIDRs) -}}
+    {{- fail "OIDC requires networkPolicy.oidcEgressCIDRs when NetworkPolicy is enabled" -}}
+  {{- end -}}
+{{- else if or .Values.env.OIDC_CLIENT_ID .Values.env.OIDC_REDIRECT_URL .Values.env.OIDC_ADMIN_GROUP .Values.env.OIDC_VIEWER_GROUP -}}
+  {{- fail "set env.OIDC_ISSUER_URL when enabling OIDC" -}}
+{{- end -}}

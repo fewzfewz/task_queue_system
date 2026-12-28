@@ -37,6 +37,7 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 
 	h := handler.New(svc, logger, cfg.ApiKey, cfg.AdminUsername, cfg.AdminPassword, sessions, cfg.WorkerAddr, cfg.LoginRateLimit, cfg.RegisterRateLimit)
 	h.SetReadonlyCredentials(cfg.ReadonlyUsername, cfg.ReadonlyPassword)
+	h.SetOIDC(cfg)
 	svc.SetSSEBroker(h.SSEBroker())
 	if webhookStore != nil {
 		h.SetWebhookStore(webhookStore)
@@ -49,6 +50,8 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 
 	// ── Public routes ────────────────────────────────────────────────────────
 	mux.HandleFunc("POST /api/v1/login", h.Login)
+	mux.HandleFunc("GET /api/v1/oidc/login", h.StartOIDCLogin)
+	mux.HandleFunc("GET /api/v1/oidc/callback", h.OIDCCallback)
 	mux.HandleFunc("GET /api/v1/session", h.GetSession)
 	mux.HandleFunc("GET /features", h.ServeFeaturesPage)
 	mux.HandleFunc("GET /docs", h.ServeDocsPage)

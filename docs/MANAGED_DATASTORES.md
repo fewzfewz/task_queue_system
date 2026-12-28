@@ -113,3 +113,7 @@ workers, and scheduler reconnect and that the job ID appears once in the
 expected store. Configure the managed services' monitoring, backups, and
 retention separately. Use the [recovery runbook](RECOVERY.md) for the
 application-level backup and isolated restore drill.
+
+For operator SSO in the Helm deployment, follow the [identity-provider
+setup](IDENTITY.md) and allow API egress to the provider's discovery, token,
+and JWKS endpoints.

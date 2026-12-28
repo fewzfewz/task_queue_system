@@ -3,8 +3,10 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 )
 
 // Config holds the configuration for both API and Worker.
@@ -54,6 +56,15 @@ type Config struct {
 	// LoginRateLimit is the maximum number of login attempts per IP per minute.
 	// Default: 5.
 	LoginRateLimit int
+
+	// OIDC settings enable optional operator SSO with group-based roles.
+	OIDCIssuerURL    string
+	OIDCClientID     string
+	OIDCClientSecret string
+	OIDCRedirectURL  string
+	OIDCAdminGroup   string
+	OIDCViewerGroup  string
+	OIDCRequireSSO   bool
 
 	// WorkerAddr is the base address of the worker's HTTP server, used to proxy
 	// circuit-breaker access through the API. Default: "localhost:8081".
@@ -137,6 +148,13 @@ func Load() *Config {
 		ReadonlyPassword:         getEnvOrDefault("READONLY_PASSWORD", ""),
 		SessionTTLSeconds:        getEnvAsInt("SESSION_TTL_SECONDS", 28800),
 		LoginRateLimit:           getEnvAsInt("LOGIN_RATE_LIMIT", 5),
+		OIDCIssuerURL:            os.Getenv("OIDC_ISSUER_URL"),
+		OIDCClientID:             os.Getenv("OIDC_CLIENT_ID"),
+		OIDCClientSecret:         os.Getenv("OIDC_CLIENT_SECRET"),
+		OIDCRedirectURL:          os.Getenv("OIDC_REDIRECT_URL"),
+		OIDCAdminGroup:           os.Getenv("OIDC_ADMIN_GROUP"),
+		OIDCViewerGroup:          os.Getenv("OIDC_VIEWER_GROUP"),
+		OIDCRequireSSO:           getEnvOrDefault("OIDC_REQUIRE_SSO", "false") == "true",
 		WorkerAddr:               getEnvOrDefault("WORKER_ADDR", "localhost:8081"),
 		JobRateLimit:             getEnvAsFloat("JOB_RATE_LIMIT", 0.0),
 		LogLevel:                 getEnvOrDefault("LOG_LEVEL", "info"),
@@ -174,6 +192,26 @@ func (c *Config) Validate() error {
 	}
 	if c.ApiKey == "" {
 		return fmt.Errorf("API_KEY is required")
+	}
+	if c.OIDCIssuerURL != "" || c.OIDCClientID != "" || c.OIDCClientSecret != "" || c.OIDCRedirectURL != "" || c.OIDCAdminGroup != "" || c.OIDCViewerGroup != "" {
+		if c.OIDCIssuerURL == "" || c.OIDCClientID == "" || c.OIDCClientSecret == "" || c.OIDCRedirectURL == "" {
+			return fmt.Errorf("OIDC_ISSUER_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_REDIRECT_URL are required together")
+		}
+		if c.OIDCAdminGroup == "" && c.OIDCViewerGroup == "" {
+			return fmt.Errorf("OIDC_ADMIN_GROUP or OIDC_VIEWER_GROUP is required to grant access")
+		}
+		for _, raw := range []string{c.OIDCIssuerURL, c.OIDCRedirectURL} {
+			u, err := url.Parse(raw)
+			if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
+				return fmt.Errorf("OIDC URLs must use HTTPS (HTTP is allowed only for localhost)")
+			}
+		}
+		if !strings.HasSuffix(c.OIDCRedirectURL, "/api/v1/oidc/callback") {
+			return fmt.Errorf("OIDC_REDIRECT_URL must end in /api/v1/oidc/callback")
+		}
+	}
+	if c.OIDCRequireSSO && c.OIDCIssuerURL == "" {
+		return fmt.Errorf("OIDC_REQUIRE_SSO requires OIDC_ISSUER_URL")
 	}
 	switch c.StoreBackend {
 	case "redis", "postgres", "dual":

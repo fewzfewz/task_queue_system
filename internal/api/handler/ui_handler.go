@@ -18,8 +18,14 @@ func (h *JobHandler) ServeAppUI(w http.ResponseWriter, r *http.Request) {
 func (h *JobHandler) ServeLoginPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
 	page := loginPageHTML
-	if os.Getenv("DEMO_LOGIN_ENABLED") == "true" && h.adminUsername == "admin" && h.adminPassword == "admin123" && h.readonlyUsername == "viewer" && h.readonlyPassword == "viewer123" {
+	if !h.oidcRequireSSO && os.Getenv("DEMO_LOGIN_ENABLED") == "true" && h.adminUsername == "admin" && h.adminPassword == "admin123" && h.readonlyUsername == "viewer" && h.readonlyPassword == "viewer123" {
 		page = strings.Replace(page, "<!-- DEMO_LOGIN_CARDS -->", demoLoginCardsHTML, 1)
+	}
+	if h.oidcClient != nil {
+		page = strings.Replace(page, "<!-- OIDC_LOGIN_BUTTON -->", `<a href="/api/v1/oidc/login" style="display:block;text-align:center;margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:12px;color:var(--text);text-decoration:none">Sign in with your organization</a>`, 1)
+	}
+	if h.oidcRequireSSO {
+		page = strings.Replace(page, `<div id="local-login">`, `<div id="local-login" style="display:none">`, 1)
 	}
 	fmt.Fprint(w, page)
 }
@@ -1887,10 +1893,13 @@ const loginPageHTML = `<!DOCTYPE html>
     <div class="logo"><i class="fas fa-tasks"></i></div>
     <h1>Task Queue</h1>
     <p>Sign in to manage jobs, workers, and monitor the system</p>
+    <div id="local-login">
     <input id="login-user" type="text" placeholder="Username" autocomplete="username" autofocus />
     <input id="login-pass" type="password" placeholder="Password" autocomplete="current-password" />
     <button id="login-btn">Sign In</button>
     <div id="login-error" class="error">Invalid credentials</div>
+    </div>
+    <!-- OIDC_LOGIN_BUTTON -->
     <!-- DEMO_LOGIN_CARDS -->
     <div style="margin-top:18px;text-align:center;font-size:13px;color:var(--muted)">
       Client tenant? <a href="/client/login" style="color:var(--accent);text-decoration:none;font-weight:600">Sign in with API Key &rarr;</a>

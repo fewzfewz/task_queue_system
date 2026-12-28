@@ -71,3 +71,22 @@ func TestLoadRedisTLSAndSentinelCredentials(t *testing.T) {
 		t.Fatal("Redis security settings were not loaded")
 	}
 }
+
+func TestOIDCRequiresMappedGroupAndProvider(t *testing.T) {
+	base := Config{ServerPort: "8080", RedisHost: "localhost:6379", ApiKey: "key", StoreBackend: "redis", LogLevel: "info"}
+	base.OIDCRequireSSO = true
+	if err := base.Validate(); err == nil {
+		t.Fatal("SSO requirement without an identity provider was accepted")
+	}
+	base.OIDCIssuerURL = "https://id.example.com"
+	base.OIDCClientID = "client"
+	base.OIDCClientSecret = "secret"
+	base.OIDCRedirectURL = "https://queue.example.com/api/v1/oidc/callback"
+	if err := base.Validate(); err == nil {
+		t.Fatal("identity provider without mapped groups was accepted")
+	}
+	base.OIDCViewerGroup = "viewers"
+	if err := base.Validate(); err != nil {
+		t.Fatalf("valid identity provider was rejected: %v", err)
+	}
+}

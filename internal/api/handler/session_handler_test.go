@@ -13,6 +13,7 @@ import (
 
 	"task-queue-system/internal/api/middleware"
 	"task-queue-system/internal/api/session"
+	"task-queue-system/internal/config"
 	"task-queue-system/internal/service"
 	"task-queue-system/internal/storage/models"
 )
@@ -75,6 +76,17 @@ func TestLogin_WrongPassword(t *testing.T) {
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+}
+
+func TestLocalLoginDisabledWhenSSORequired(t *testing.T) {
+	h, _ := newSessionHandler(5)
+	h.SetOIDC(&config.Config{OIDCIssuerURL: "https://id.example.com", OIDCRequireSSO: true})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/login", strings.NewReader(`{"username":"admin","password":"admin123"}`))
+	rec := httptest.NewRecorder()
+	h.Login(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("local login returned %d, want 403", rec.Code)
 	}
 }
 

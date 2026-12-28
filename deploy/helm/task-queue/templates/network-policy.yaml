@@ -164,6 +164,28 @@ spec:
       ports:
         - port: {{ .Values.networking.workerPort }}
 ---
+{{- if .Values.env.OIDC_ISSUER_URL }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: task-queue-api-egress-oidc
+  namespace: {{ include "task-queue.namespace" . }}
+spec:
+  podSelector:
+    matchLabels:
+      app: task-queue-api
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- range .Values.networkPolicy.oidcEgressCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicy.oidcEgressPort }}
+{{- end }}
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

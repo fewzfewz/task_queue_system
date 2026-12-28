@@ -203,6 +203,12 @@ jobs:
             --set 'networkPolicy.externalRedisCIDRs[0]=10.10.0.0/24' \
             --set 'networkPolicy.externalRedisPorts[0]=26379' \
             --set 'networkPolicy.externalRedisPorts[1]=6379' > /dev/null
+          helm template tq deploy/helm/task-queue \
+            --set-string env.OIDC_ISSUER_URL=https://id.example.com \
+            --set-string env.OIDC_CLIENT_ID=client \
+            --set-string env.OIDC_REDIRECT_URL=https://queue.example.com/api/v1/oidc/callback \
+            --set-string env.OIDC_ADMIN_GROUP=operators \
+            --set 'networkPolicy.oidcEgressCIDRs[0]=10.30.0.0/24' > /dev/null
       - name: Reject independent Redis replicas
         run: |
           if helm template tq deploy/helm/task-queue --set replicas.redis=2 > /dev/null; then

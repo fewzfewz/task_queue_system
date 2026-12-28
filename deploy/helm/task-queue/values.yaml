@@ -90,6 +90,12 @@ env:
   SLA_TARGET_SECONDS: "5"
   OTEL_EXPORTER_OTLP_ENDPOINT: ""
   HTTP_ALLOWED_HOSTS: ""
+  OIDC_ISSUER_URL: ""
+  OIDC_CLIENT_ID: ""
+  OIDC_REDIRECT_URL: ""
+  OIDC_ADMIN_GROUP: ""
+  OIDC_VIEWER_GROUP: ""
+  OIDC_REQUIRE_SSO: "false"
 
 secrets:
   existingSecret: task-queue-secrets
@@ -141,6 +147,8 @@ networkPolicy:
   externalRedisPorts: [6379]
   postgresCIDRs: []
   postgresPort: 5432
+  oidcEgressCIDRs: []
+  oidcEgressPort: 443
 
 metrics:
   enabled: true

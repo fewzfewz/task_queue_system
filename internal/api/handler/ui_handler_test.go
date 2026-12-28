@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"task-queue-system/internal/config"
 )
 
 func extractInlineScript(html string) string {
@@ -89,6 +91,17 @@ func TestLoginPageDemoCardsOnlyForLocalAccounts(t *testing.T) {
 	h.ServeLoginPage(changed, req)
 	if strings.Contains(changed.Body.String(), `data-demo-user="`) {
 		t.Fatal("demo cards appeared for non-demo account credentials")
+	}
+}
+
+func TestLoginPageShowsSSOAndHidesLocalFormWhenRequired(t *testing.T) {
+	h, _ := newSessionHandler(5)
+	h.SetOIDC(&config.Config{OIDCIssuerURL: "https://id.example.com", OIDCRequireSSO: true})
+	rec := httptest.NewRecorder()
+	h.ServeLoginPage(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
+	page := rec.Body.String()
+	if !strings.Contains(page, `href="/api/v1/oidc/login"`) || !strings.Contains(page, `<div id="local-login" style="display:none">`) {
+		t.Fatal("SSO-only login page did not show organization sign-in and hide local credentials")
 	}
 }
 

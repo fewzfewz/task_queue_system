@@ -30,6 +30,10 @@ import (
 // @Failure      429   {object}  dto.ErrorResponse
 // @Router       /api/v1/login [post]
 func (h *JobHandler) Login(w http.ResponseWriter, r *http.Request) {
+	if h.oidcRequireSSO {
+		h.writeError(w, http.StatusForbidden, apperr.CodePermissionDenied, "local login is disabled; use organization sign-in")
+		return
+	}
 	if !h.loginLimiter.Allow(clientIP(r)) {
 		h.writeError(w, http.StatusTooManyRequests, apperr.CodeTooManyRequests, "too many login attempts, try again later")
 		return
