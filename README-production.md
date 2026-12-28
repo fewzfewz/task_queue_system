@@ -688,14 +688,13 @@ kubectl -n task-queue rollout status deployment/task-queue-api --timeout=180s
 
 ### 11.4 Backups
 
-```bash
-# Postgres: logical dump (repeat on a schedule, off-cluster)
-kubectl -n task-queue exec statefulset/postgres -- pg_dump -U taskqueue -d taskqueue > backup.sql
-
-# Redis: snapshot to disk, then copy the RDB out
-kubectl -n task-queue exec statefulset/redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli SAVE'
-kubectl -n task-queue exec statefulset/redis -- sh -c 'cp /data/dump.rdb /tmp/dump.rdb'
-```
+Use the [backup and recovery runbook](docs/RECOVERY.md). The
+`scripts/recovery/backup.sh` command captures Redis and, when enabled,
+PostgreSQL into a checksummed backup set; `verify.sh` checks it, and
+`restore-drill.sh` restores it into isolated containers and reports counts.
+Schedule backups and drills outside the application cluster, store sets in an
+encrypted off-cluster destination, and alert on failed or stale backups. Set
+the service's RPO and RTO with its owners before production use.
 
 ---
 
@@ -724,8 +723,10 @@ kubectl -n task-queue exec statefulset/redis -- sh -c 'cp /data/dump.rdb /tmp/du
   `deploy/monitoring/prometheus.yml` and `deploy/monitoring/docker-compose.yml`
   are for the local compose stack only; Kubernetes scraping uses
   `deploy/monitoring/service-monitor.yaml`.
-- **No HA for the data stores.** Redis and Postgres are single-replica
-  StatefulSets; there is no replica count, failover, or backup tooling shipped.
+- **No HA for the bundled data stores.** Redis and Postgres are single-replica
+  StatefulSets. Backup and isolated restore tooling is shipped, but failover,
+  off-cluster storage, and the production backup schedule must be provided by
+  the operator or managed data-store services.
 - **Egress is restricted.** Default-deny egress means outbound calls (e.g. an
   OTLP collector outside the cluster, or an email/SMTP provider) require an
   additional NetworkPolicy rule.

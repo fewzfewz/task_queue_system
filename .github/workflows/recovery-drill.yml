@@ -1,0 +1,86 @@
+name: Recovery Drill
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '30 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tq
+          POSTGRES_PASSWORD: tq
+          POSTGRES_DB: tq
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U tq -d tq"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+    env:
+      API_KEY: recovery-ci-key
+      STORE_BACKEND: dual
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: '6379'
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: tq
+      PGPASSWORD: tq
+      PGDATABASE: tq
+      POSTGRES_CONN_STR: postgres://tq:tq@127.0.0.1:5432/tq?sslmode=disable
+      BACKUP_QUIESCED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache: true
+      - name: Install backup client tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq redis-tools postgresql-client
+      - name: Create schema and recovery fixtures
+        run: |
+          go run ./cmd/cli migrate-schema
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO jobs (id, tenant_id, type, payload, status, priority) VALUES ('recovery-job', 'recovery-tenant', 'email', '{}', 'pending', 'medium')"
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO job_delivery_outbox (job_id) VALUES ('recovery-job')"
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO dead_letter_jobs (id, type, payload, priority, status, retries, max_retries, created_at, updated_at, run_at, tenant_id) VALUES ('failed-job', 'email', '{}', 'medium', 'failed', 3, 3, NOW(), NOW(), NOW(), 'recovery-tenant')"
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO clients (tenant_id, api_key_hash) VALUES ('recovery-tenant', 'recovery-hash')"
+          redis-cli HSET task_queue:store:jobs recovery-job '{"id":"recovery-job","tenant_id":"recovery-tenant","status":"pending"}'
+          redis-cli HSET task_queue:store:dlq failed-job '{"id":"failed-job","status":"failed"}'
+          redis-cli ZADD task_queue:delivery_outbox 1 recovery-job
+          redis-cli LPUSH task_queue:jobs:medium:1 '{"id":"recovery-job"}'
+      - name: Backup and verify
+        run: |
+          backup_set=$(scripts/recovery/backup.sh /tmp/taskqueue-recovery-ci)
+          echo "BACKUP_SET=$backup_set" >> "$GITHUB_ENV"
+          scripts/recovery/verify.sh "$backup_set"
+      - name: Restore into isolated containers and compare counts
+        run: |
+          scripts/recovery/restore-drill.sh "$BACKUP_SET" > recovery-report.txt
+          cat recovery-report.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovery-drill-report
+          path: recovery-report.txt
+          if-no-files-found: ignore
+          retention-days: 30
