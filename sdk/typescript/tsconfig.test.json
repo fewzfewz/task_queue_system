@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "test-dist",
+    "esModuleInterop": true,
+    "declaration": false
+  },
+  "include": ["test_client.ts", "TaskQueueClient.ts", "TaskQueueWorker.ts", "index.ts"],
+  "exclude": ["dist", "test-dist", "node_modules"]
+}

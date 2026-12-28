@@ -4,8 +4,9 @@ This package provides a strongly-typed, native Go client for interacting with th
 
 ## Installation
 
-Use the module path for your deployment or local module replacement. In this
-repository the import path is `task-queue-system/pkg/tq`.
+The release module path is `github.com/fewzfewz/task_queue_system/pkg/tq`.
+After its first tagged release, install with
+`go get github.com/fewzfewz/task_queue_system/pkg/tq@v0.1.0`.
 
 ## Usage Example
 
@@ -17,7 +18,7 @@ import (
 	"fmt"
 	"log"
 
-	"task-queue-system/pkg/tq"
+	"github.com/fewzfewz/task_queue_system/pkg/tq"
 )
 
 func main() {

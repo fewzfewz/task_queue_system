@@ -49,7 +49,8 @@ to 100 jobs.
 
 ### Go Client
 
-See the [Go Client SDK Documentation](../pkg/tq/README.md).
+See the [Go Client SDK Documentation](../pkg/tq/README.md). The Go SDK is a
+separate module at `github.com/fewzfewz/task_queue_system/pkg/tq`.
 
 ---
 

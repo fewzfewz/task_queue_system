@@ -181,7 +181,7 @@ const sdkHTML = sharedHeader + `
     <p>For Go developers, we provide a native SDK (<code>pkg/tq</code>) that makes interacting with TaskQueue completely seamless.</p>
 
     <h2>Installation</h2>
-    <pre><code>import "github.com/your-org/task-queue-system/pkg/tq"</code></pre>
+    <pre><code>import "github.com/fewzfewz/task_queue_system/pkg/tq"</code></pre>
 
     <h2>Initialization</h2>
     <p>Initialize the client using your server URL and API Key:</p>

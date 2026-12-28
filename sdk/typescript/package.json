@@ -1,0 +1,25 @@
+{
+  "name": "@fewzfewz/taskqueue-client",
+  "version": "0.1.0",
+  "description": "Node.js client and external worker helpers for Task Queue System",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fewzfewz/task_queue_system.git",
+    "directory": "sdk/typescript"
+  },
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "README.md"],
+  "engines": {"node": ">=20"},
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.test.json && node --test test-dist/test_client.js",
+    "pack:check": "npm run build && npm pack --dry-run"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "typescript": "^5.9.0"
+  },
+  "publishConfig": {"access": "public"}
+}

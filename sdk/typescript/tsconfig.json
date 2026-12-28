@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "lib": ["ES2022"],
+    "strict": true,
+    "declaration": true,
+    "outDir": "dist",
+    "rootDir": ".",
+    "skipLibCheck": true
+  },
+  "include": ["index.ts", "TaskQueueClient.ts", "TaskQueueWorker.ts"],
+  "exclude": ["dist", "test_client.ts", "example.ts", "example_client.ts"]
+}

@@ -1,7 +1,7 @@
 import * as http from 'http';
 import test from 'node:test';
 import assert from 'node:assert';
-import { TaskQueueClient } from './TaskQueueClient.ts';
+import { TaskQueueClient } from './TaskQueueClient';
 
 test('TaskQueueClient test suite', async (t) => {
     let requestsLog: any[] = [];
@@ -25,8 +25,12 @@ test('TaskQueueClient test suite', async (t) => {
             } else if (req.method === 'POST' && req.url === '/jobs/batch') {
                 res.writeHead(201, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({
-                    job_ids: ['ts-batch-1', 'ts-batch-2'],
-                    count: 2,
+                    total: 2,
+                    processed: 2,
+                    successful: [
+                        { index: 0, job: { id: 'ts-batch-1', status: 'pending' } },
+                        { index: 1, job: { id: 'ts-batch-2', status: 'pending' } },
+                    ],
                 }));
             } else if (req.method === 'GET' && req.url === '/jobs/ts-job-123') {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -84,8 +88,8 @@ test('TaskQueueClient test suite', async (t) => {
             { type: 'email', payload: { to: '1@a.com' } },
             { type: 'email', payload: { to: '2@a.com' } },
         ]);
-        assert.strictEqual(batch.count, 2);
-        assert.strictEqual(batch.job_ids.length, 2);
+        assert.strictEqual(batch.total, 2);
+        assert.strictEqual(batch.successful.length, 2);
     });
 
     await t.test('getStatus queries single job by ID', async () => {

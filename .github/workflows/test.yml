@@ -88,6 +88,40 @@ jobs:
         run: go test -p 1 -count=1 -race ./test/... ./internal/storage/...
         env:
           POSTGRES_CONN_STR: postgres://tq:tq@localhost:5432/tq?sslmode=disable
+
+  sdk-packages:
+    name: SDK package checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Go SDK
+        run: go test ./...
+        working-directory: pkg/tq
+      - name: Python SDK package
+        run: |
+          python -m pip install build
+          python -m build sdk/python --outdir /tmp/tq-python-dist
+          python -m pip install --no-deps --target /tmp/tq-python-install /tmp/tq-python-dist/*.whl
+          PYTHONPATH=/tmp/tq-python-install python -c 'import taskqueue; assert taskqueue.Client'
+          python -m unittest discover -s sdk/python -p 'test_*.py'
+      - name: Install Node.js SDK dependencies
+        run: npm ci
+        working-directory: sdk/typescript
+      - name: Build and test Node.js SDK
+        run: |
+          npm run build
+          npm test
+          npm pack --dry-run
+        working-directory: sdk/typescript
           POSTGRES_MIGRATIONS_DIR: ${{ github.workspace }}/db/migrations
 
   test-webhooks:
