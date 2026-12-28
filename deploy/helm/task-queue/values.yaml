@@ -116,11 +116,16 @@ certificate:
     name: letsencrypt-prod
     kind: ClusterIssuer
 
-postgres:
-  enabled: false
-  connStr: ""
-
 redis:
+  enabled: true
+  # Set enabled=false when using a managed Redis endpoint or Sentinel.
+  sentinelAddrs: ""
+  sentinelMaster: ""
+  sentinelAuth:
+    enabled: false
+  tls:
+    enabled: false
+    serverName: ""
   persistence:
     enabled: true
     size: 5Gi
@@ -131,6 +136,11 @@ redis:
 networkPolicy:
   enabled: true
   workerEgressCIDRs: []
+  # Required for managed data stores when the NetworkPolicy is enabled.
+  externalRedisCIDRs: []
+  externalRedisPorts: [6379]
+  postgresCIDRs: []
+  postgresPort: 5432
 
 metrics:
   enabled: true

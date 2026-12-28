@@ -1,0 +1,39 @@
+{{- if ne (int .Values.replicas.redis) 1 -}}
+{{- fail "replicas.redis must be 1: multiple standalone Redis pods behind one Service would split queue state; use redis.enabled=false with managed Redis or Sentinel for HA" -}}
+{{- end -}}
+{{- if .Values.redis.enabled -}}
+  {{- if .Values.redis.tls.enabled -}}
+    {{- fail "bundled Redis does not enable TLS; use redis.enabled=false with a TLS-enabled external endpoint" -}}
+  {{- end -}}
+  {{- if or .Values.env.REDIS_HOST .Values.redis.sentinelAddrs .Values.redis.sentinelMaster -}}
+    {{- fail "bundled Redis cannot be combined with REDIS_HOST or Sentinel settings; set redis.enabled=false for an external service" -}}
+  {{- end -}}
+  {{- if .Values.redis.sentinelAuth.enabled -}}
+    {{- fail "redis.sentinelAuth.enabled requires external Sentinel" -}}
+  {{- end -}}
+{{- else -}}
+  {{- if and .Values.env.REDIS_HOST .Values.redis.sentinelAddrs -}}
+    {{- fail "configure either env.REDIS_HOST or redis.sentinelAddrs, not both" -}}
+  {{- end -}}
+  {{- if not (or .Values.env.REDIS_HOST .Values.redis.sentinelAddrs) -}}
+    {{- fail "redis.enabled=false requires env.REDIS_HOST or redis.sentinelAddrs" -}}
+  {{- end -}}
+  {{- if ne (not (empty .Values.redis.sentinelAddrs)) (not (empty .Values.redis.sentinelMaster)) -}}
+    {{- fail "redis.sentinelAddrs and redis.sentinelMaster must be set together" -}}
+  {{- end -}}
+  {{- if and .Values.redis.sentinelAuth.enabled (empty .Values.redis.sentinelAddrs) -}}
+    {{- fail "redis.sentinelAuth.enabled requires redis.sentinelAddrs" -}}
+  {{- end -}}
+  {{- if and .Values.networkPolicy.enabled (empty .Values.networkPolicy.externalRedisCIDRs) -}}
+    {{- fail "external Redis requires networkPolicy.externalRedisCIDRs when NetworkPolicy is enabled" -}}
+  {{- end -}}
+  {{- if and .Values.networkPolicy.enabled (empty .Values.networkPolicy.externalRedisPorts) -}}
+    {{- fail "external Redis requires networkPolicy.externalRedisPorts when NetworkPolicy is enabled" -}}
+  {{- end -}}
+{{- end -}}
+{{- if and (ne .Values.env.STORE_BACKEND "redis") (ne .Values.env.STORE_BACKEND "postgres") (ne .Values.env.STORE_BACKEND "dual") -}}
+  {{- fail "env.STORE_BACKEND must be redis, postgres, or dual" -}}
+{{- end -}}
+{{- if and (ne .Values.env.STORE_BACKEND "redis") .Values.networkPolicy.enabled (empty .Values.networkPolicy.postgresCIDRs) -}}
+  {{- fail "PostgreSQL backend requires networkPolicy.postgresCIDRs when NetworkPolicy is enabled" -}}
+{{- end -}}

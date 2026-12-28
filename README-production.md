@@ -30,12 +30,13 @@ deploy/k8s/                         # canonical manifests (apply these)
 deploy/monitoring/                  # k8s monitoring
   service-monitor.yaml  prometheus-rules.yaml
 deploy/grafana/                     # dashboard.json + provisioning
-deploy/helm/task-queue/             # Helm chart (NOT canonical; see §13)
+deploy/helm/task-queue/             # Helm chart (see managed data stores guide)
 deploy/local/docker/                # per-service Dockerfiles
 ```
 
-The Helm chart exists but is **not** canonical: it has two known defects (see
-§13). Use the raw manifests.
+The raw manifests remain the canonical deployment path. For a new installation
+using managed Redis and PostgreSQL, see the
+[managed data stores guide](docs/MANAGED_DATASTORES.md).
 
 ---
 
@@ -715,18 +716,20 @@ the service's RPO and RTO with its owners before production use.
 ## 13. Known limitations / out of scope
 
 - **Helm chart requires a precreated Secret.** Create `task-queue-secrets`
-  with `api-key` and `admin-password` before installing the chart. When
-  `redis.auth.enabled=true`, include `redis-password`. Configure
+  with `api-key` and `admin-password` before installing the chart. Include
+  `redis-password`, `conn-str`, and `redis-sentinel-password` when their
+  corresponding data-store options are enabled. Configure
   `env.HTTP_ALLOWED_HOSTS` and `networkPolicy.workerEgressCIDRs` for outbound
   HTTP targets. The raw `deploy/k8s/` manifests remain this runbook's path.
 - **Compose monitoring files are not cluster manifests.**
   `deploy/monitoring/prometheus.yml` and `deploy/monitoring/docker-compose.yml`
   are for the local compose stack only; Kubernetes scraping uses
   `deploy/monitoring/service-monitor.yaml`.
-- **No HA for the bundled data stores.** Redis and Postgres are single-replica
-  StatefulSets. Backup and isolated restore tooling is shipped, but failover,
-  off-cluster storage, and the production backup schedule must be provided by
-  the operator or managed data-store services.
+- **No HA for the bundled data stores.** The raw Redis and Postgres manifests
+  are single-replica StatefulSets. The Helm chart can use external managed data
+  stores but does not operate their failover. Off-cluster storage and the
+  production backup schedule must be provided by the operator or managed
+  data-store services.
 - **Egress is restricted.** Default-deny egress means outbound calls (e.g. an
   OTLP collector outside the cluster, or an email/SMTP provider) require an
   additional NetworkPolicy rule.

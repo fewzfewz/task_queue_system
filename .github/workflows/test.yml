@@ -175,3 +175,37 @@ jobs:
         uses: golangci/golangci-lint-action@v6
         with:
           version: latest
+
+  helm:
+    name: Helm datastore templates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4.3.1
+        with:
+          version: v3.17.3
+      - name: Render supported datastore modes
+        run: |
+          helm lint deploy/helm/task-queue
+          helm template tq deploy/helm/task-queue > /dev/null
+          helm template tq deploy/helm/task-queue \
+            --set redis.enabled=false \
+            --set-string env.REDIS_HOST=redis.example.internal:6379 \
+            --set 'networkPolicy.externalRedisCIDRs[0]=10.10.0.0/24' \
+            --set env.STORE_BACKEND=postgres \
+            --set 'networkPolicy.postgresCIDRs[0]=10.20.0.0/24' \
+            --set redis.tls.enabled=true > /dev/null
+          helm template tq deploy/helm/task-queue \
+            --set redis.enabled=false \
+            --set-string redis.sentinelAddrs=sentinel.example.internal:26379 \
+            --set-string redis.sentinelMaster=mymaster \
+            --set 'networkPolicy.externalRedisCIDRs[0]=10.10.0.0/24' \
+            --set 'networkPolicy.externalRedisPorts[0]=26379' \
+            --set 'networkPolicy.externalRedisPorts[1]=6379' > /dev/null
+      - name: Reject independent Redis replicas
+        run: |
+          if helm template tq deploy/helm/task-queue --set replicas.redis=2 > /dev/null; then
+            echo 'unsafe Redis replica setting was accepted' >&2
+            exit 1
+          fi

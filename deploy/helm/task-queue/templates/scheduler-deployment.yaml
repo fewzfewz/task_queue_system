@@ -28,24 +28,12 @@ spec:
           image: {{ include "task-queue.scheduler.image" . }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
-            - name: REDIS_HOST
-              value: "{{ .Values.env.REDIS_HOST | default (printf "redis.%s.svc.cluster.local:6379" (include "task-queue.namespace" .)) }}"
-            - name: REDIS_DB
-              value: "{{ .Values.env.REDIS_DB }}"
+            {{- include "task-queue.datastore-env" . | nindent 12 }}
             - name: API_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
                   key: api-key
-            {{- if .Values.redis.auth.enabled }}
-            - name: REDIS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.existingSecret }}
-                  key: redis-password
-            {{- end }}
-            - name: STORE_BACKEND
-              value: "{{ .Values.env.STORE_BACKEND }}"
             - name: LOG_LEVEL
               value: "{{ .Values.env.LOG_LEVEL }}"
             - name: SCHEDULER_PORT

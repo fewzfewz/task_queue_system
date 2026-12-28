@@ -30,10 +30,7 @@ spec:
           env:
             - name: PORT
               value: "{{ .Values.networking.apiPort }}"
-            - name: REDIS_HOST
-              value: "{{ .Values.env.REDIS_HOST | default (printf "redis.%s.svc.cluster.local:6379" (include "task-queue.namespace" .)) }}"
-            - name: REDIS_DB
-              value: "{{ .Values.env.REDIS_DB }}"
+            {{- include "task-queue.datastore-env" . | nindent 12 }}
             - name: API_KEY
               valueFrom:
                 secretKeyRef:
@@ -44,21 +41,12 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
                   key: admin-password
-            {{- if .Values.redis.auth.enabled }}
-            - name: REDIS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.existingSecret }}
-                  key: redis-password
-            {{- end }}
             - name: WORKER_ADDR
               value: "task-queue-worker.{{ include "task-queue.namespace" . }}.svc.cluster.local:{{ .Values.networking.workerPort }}"
             - name: LOG_LEVEL
               value: "{{ .Values.env.LOG_LEVEL }}"
             - name: MAX_QUEUE_SIZE
               value: "{{ .Values.env.MAX_QUEUE_SIZE }}"
-            - name: STORE_BACKEND
-              value: "{{ .Values.env.STORE_BACKEND }}"
             - name: TENANT_RATE_LIMIT
               value: "{{ .Values.env.TENANT_RATE_LIMIT }}"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT

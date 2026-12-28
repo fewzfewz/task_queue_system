@@ -59,3 +59,15 @@ func TestLoadDoesNotSubstituteExampleCredentials(t *testing.T) {
 		t.Fatal("empty credentials must stay empty so startup fails closed")
 	}
 }
+
+func TestLoadRedisTLSAndSentinelCredentials(t *testing.T) {
+	t.Setenv("REDIS_TLS", "true")
+	t.Setenv("REDIS_TLS_SERVER_NAME", "redis.example.internal")
+	t.Setenv("REDIS_SENTINEL_ADDRS", "sentinel.example.internal:26379")
+	t.Setenv("REDIS_SENTINEL_MASTER", "mymaster")
+	t.Setenv("REDIS_SENTINEL_PASSWORD", "sentinel-secret")
+	cfg := Load()
+	if !cfg.RedisTLS || cfg.RedisTLSServerName != "redis.example.internal" || cfg.RedisSentinelPassword != "sentinel-secret" {
+		t.Fatal("Redis security settings were not loaded")
+	}
+}

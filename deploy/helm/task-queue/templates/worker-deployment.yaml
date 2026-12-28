@@ -29,22 +29,12 @@ spec:
           image: {{ include "task-queue.worker.image" . }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
-            - name: REDIS_HOST
-              value: "{{ .Values.env.REDIS_HOST | default (printf "redis.%s.svc.cluster.local:6379" (include "task-queue.namespace" .)) }}"
-            - name: REDIS_DB
-              value: "{{ .Values.env.REDIS_DB }}"
+            {{- include "task-queue.datastore-env" . | nindent 12 }}
             - name: API_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.secrets.existingSecret }}
                   key: api-key
-            {{- if .Values.redis.auth.enabled }}
-            - name: REDIS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.existingSecret }}
-                  key: redis-password
-            {{- end }}
             - name: HTTP_REQUIRE_ALLOWLIST
               value: "true"
             - name: HTTP_ALLOWED_HOSTS
@@ -53,8 +43,6 @@ spec:
               value: "{{ .Values.env.LOG_LEVEL }}"
             - name: MAX_QUEUE_SIZE
               value: "{{ .Values.env.MAX_QUEUE_SIZE }}"
-            - name: STORE_BACKEND
-              value: "{{ .Values.env.STORE_BACKEND }}"
             - name: WORKER_POOL_SIZE
               value: "{{ .Values.env.WORKER_POOL_SIZE }}"
             - name: JOB_RATE_LIMIT

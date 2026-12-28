@@ -9,7 +9,7 @@ spec:
     matchExpressions:
       - key: app
         operator: In
-        values: [task-queue-api, task-queue-worker, task-queue-scheduler, redis]
+        values: [task-queue-api, task-queue-worker, task-queue-scheduler{{ if .Values.redis.enabled }}, redis{{ end }}]
   policyTypes:
     - Ingress
     - Egress
@@ -33,6 +33,7 @@ spec:
       ports:
         - port: {{ .Values.networking.apiPort }}
 ---
+{{- if .Values.redis.enabled }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -57,6 +58,7 @@ spec:
               app: task-queue-scheduler
       ports:
         - port: {{ .Values.networking.redisPort }}
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -91,12 +93,25 @@ spec:
   policyTypes:
     - Egress
   egress:
+    {{- if .Values.redis.enabled }}
     - to:
         - podSelector:
             matchLabels:
               app: redis
       ports:
         - port: {{ .Values.networking.redisPort }}
+    {{- else }}
+    - to:
+        {{- range .Values.networkPolicy.externalRedisCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        {{- range .Values.networkPolicy.externalRedisPorts }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+    {{- end }}
     - to:
         - namespaceSelector:
             matchLabels:
@@ -106,6 +121,30 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+---
+{{- if ne .Values.env.STORE_BACKEND "redis" }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: task-queue-egress-postgres
+  namespace: {{ include "task-queue.namespace" . }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [task-queue-api, task-queue-worker, task-queue-scheduler]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- range .Values.networkPolicy.postgresCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicy.postgresPort }}
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -18,11 +18,17 @@ type Config struct {
 	RedisSentinelAddrs string
 	// RedisSentinelMaster is the name of the sentinel master.
 	RedisSentinelMaster string
+	// RedisSentinelPassword authenticates with Sentinel, independently of Redis.
+	RedisSentinelPassword string
 	// RedisClusterAddrs is a comma-separated list of cluster node addresses.
 	RedisClusterAddrs string
 
 	// RedisPassword is the password to authenticate with Redis, if any.
 	RedisPassword string
+	// RedisTLS enables TLS for standalone or Sentinel-managed Redis connections.
+	RedisTLS bool
+	// RedisTLSServerName overrides the TLS server name when the endpoint requires it.
+	RedisTLSServerName string
 
 	// RedisDB is the database number to use. Default: 0
 	RedisDB int
@@ -118,8 +124,11 @@ func Load() *Config {
 		RedisHost:                getEnvOrDefault("REDIS_HOST", "localhost:6379"),
 		RedisSentinelAddrs:       getEnvOrDefault("REDIS_SENTINEL_ADDRS", ""),
 		RedisSentinelMaster:      getEnvOrDefault("REDIS_SENTINEL_MASTER", ""),
+		RedisSentinelPassword:    getEnvOrDefault("REDIS_SENTINEL_PASSWORD", ""),
 		RedisClusterAddrs:        getEnvOrDefault("REDIS_CLUSTER_ADDRS", ""),
 		RedisPassword:            getEnvOrDefault("REDIS_PASSWORD", ""),
+		RedisTLS:                 getEnvOrDefault("REDIS_TLS", "false") == "true",
+		RedisTLSServerName:       getEnvOrDefault("REDIS_TLS_SERVER_NAME", ""),
 		RedisDB:                  getEnvAsInt("REDIS_DB", 0),
 		ApiKey:                   os.Getenv("API_KEY"),
 		AdminUsername:            getEnvOrDefault("ADMIN_USERNAME", "admin"),
@@ -153,6 +162,12 @@ func (c *Config) Validate() error {
 	}
 	if c.RedisSentinelAddrs != "" && c.RedisSentinelMaster == "" {
 		return fmt.Errorf("REDIS_SENTINEL_MASTER is required when using REDIS_SENTINEL_ADDRS")
+	}
+	if c.RedisSentinelMaster != "" && c.RedisSentinelAddrs == "" {
+		return fmt.Errorf("REDIS_SENTINEL_ADDRS is required when using REDIS_SENTINEL_MASTER")
+	}
+	if c.RedisSentinelPassword != "" && c.RedisSentinelAddrs == "" {
+		return fmt.Errorf("REDIS_SENTINEL_ADDRS is required when using REDIS_SENTINEL_PASSWORD")
 	}
 	if c.ServerPort == "" {
 		return fmt.Errorf("PORT is required")
