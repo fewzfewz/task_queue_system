@@ -111,6 +111,74 @@ func TestRedisStoreListJobsAndQueueLengths(t *testing.T) {
 	}
 }
 
+func TestDeliveryOutboxRedisAndMemory(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+	stores := map[string]Store{
+		"memory": NewInMemoryStore(),
+		"redis":  NewRedisStore(rdb),
+	}
+	for name, store := range stores {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			outbox := store.(DeliveryOutbox)
+			job := jobs.NewJob("email", nil, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+			if err := outbox.SaveWithDelivery(ctx, job, true); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.GetByID(ctx, job.ID); err != nil {
+				t.Fatalf("job was not saved: %v", err)
+			}
+			ids, err := outbox.ListPendingDeliveries(ctx, time.Now().Add(time.Minute), 10)
+			if err != nil || len(ids) != 1 || ids[0] != job.ID {
+				t.Fatalf("pending delivery = %v, %v", ids, err)
+			}
+			if count, err := outbox.CountPendingDeliveries(ctx); err != nil || count != 1 {
+				t.Fatalf("pending count = %d, %v", count, err)
+			}
+			if err := outbox.MarkDeliveryConfirmed(ctx, job.ID); err != nil {
+				t.Fatal(err)
+			}
+			ids, err = outbox.ListPendingDeliveries(ctx, time.Now().Add(time.Minute), 10)
+			if err != nil || len(ids) != 0 {
+				t.Fatalf("confirmed delivery still pending: %v, %v", ids, err)
+			}
+			if count, err := outbox.CountPendingDeliveries(ctx); err != nil || count != 0 {
+				t.Fatalf("confirmed pending count = %d, %v", count, err)
+			}
+		})
+	}
+}
+
+func TestRedisDeliveryOutboxBackfillsLegacyPendingJobs(t *testing.T) {
+	mr := miniredis.RunT(t)
+	defer mr.Close()
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+	store := NewRedisStore(rdb)
+	ctx := context.Background()
+	legacy := jobs.NewJob("email", nil, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+	recurring := jobs.NewJob("email", nil, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+	recurring.Status = jobs.StatusRecurring
+	if err := store.Save(ctx, legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(ctx, recurring); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := store.BackfillLegacyDeliveries(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids, err := store.ListPendingDeliveries(ctx, time.Now().Add(time.Minute), 10)
+	if err != nil || len(ids) != 1 || ids[0] != legacy.ID {
+		t.Fatalf("backfilled deliveries = %v, %v", ids, err)
+	}
+}
+
 func TestSearchJobsFiltersAndPaginatesAcrossStores(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()

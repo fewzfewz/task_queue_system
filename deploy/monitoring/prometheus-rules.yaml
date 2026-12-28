@@ -10,6 +10,15 @@ spec:
   groups:
     - name: task-queue.rules
       rules:
+        - alert: TaskQueueDeliveryOutboxStalled
+          expr: task_queue_delivery_outbox_pending > 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Job queue delivery remains unconfirmed"
+            description: "{{ $value }} persisted jobs still have unconfirmed Redis queue delivery."
+
         - alert: TaskQueueHighDepth
           expr: sum(task_queue_length) > 1000
           for: 5m

@@ -209,9 +209,8 @@ func TestCreateJob_UnconfirmedDeliveryCanBeReconciled(t *testing.T) {
 	if _, err := store.GetByID(context.Background(), job.ID); err != nil {
 		t.Fatalf("saved job was lost: %v", err)
 	}
-	job.CreatedAt = time.Now().Add(-2 * time.Minute)
-	if err := store.Save(context.Background(), job); err != nil {
-		t.Fatal(err)
+	if ids, err := store.ListPendingDeliveries(context.Background(), time.Now().Add(time.Minute), 10); err != nil || len(ids) != 1 || ids[0] != job.ID {
+		t.Fatalf("delivery intent was not saved: %v, %v", ids, err)
 	}
 	shouldFail = false
 	if _, err := svc.ReconcilePendingDeliveries(context.Background()); err != nil {
@@ -219,6 +218,57 @@ func TestCreateJob_UnconfirmedDeliveryCanBeReconciled(t *testing.T) {
 	}
 	if enqueues != 1 {
 		t.Fatalf("expected one recovered delivery, got %d", enqueues)
+	}
+	if ids, err := store.ListPendingDeliveries(context.Background(), time.Now().Add(time.Minute), 10); err != nil || len(ids) != 0 {
+		t.Fatalf("delivery intent was not cleared: %v, %v", ids, err)
+	}
+}
+
+func TestReconcilePendingDeliveriesProgressesPastOldScanLimit(t *testing.T) {
+	ctx := context.Background()
+	store := models.NewInMemoryStore()
+	const total = 2105
+	for i := 0; i < total; i++ {
+		job := jobs.NewJob("email", nil, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+		if err := store.SaveWithDelivery(ctx, job, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enqueues := 0
+	svc := newService(&mockQueue{enqueueFunc: func(_ context.Context, _ *jobs.Job) error {
+		enqueues++
+		return nil
+	}}, store)
+	for _, want := range []int{1000, 1000, 105} {
+		got, err := svc.ReconcilePendingDeliveries(ctx)
+		if err != nil || got != want {
+			t.Fatalf("reconciled %d, want %d: %v", got, want, err)
+		}
+	}
+	if enqueues != total {
+		t.Fatalf("only %d of %d delivery intents were processed", enqueues, total)
+	}
+}
+
+func TestReconcilePendingDeliveriesSkipsTerminalJob(t *testing.T) {
+	ctx := context.Background()
+	store := models.NewInMemoryStore()
+	job := jobs.NewJob("email", nil, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+	if err := store.SaveWithDelivery(ctx, job, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, job.ID, jobs.StatusCompleted, ""); err != nil {
+		t.Fatal(err)
+	}
+	svc := newService(&mockQueue{enqueueFunc: func(_ context.Context, _ *jobs.Job) error {
+		t.Fatal("terminal job was enqueued again")
+		return nil
+	}}, store)
+	if recovered, err := svc.ReconcilePendingDeliveries(ctx); err != nil || recovered != 0 {
+		t.Fatalf("terminal reconciliation = %d, %v", recovered, err)
+	}
+	if ids, err := store.ListPendingDeliveries(ctx, time.Now().Add(time.Minute), 10); err != nil || len(ids) != 0 {
+		t.Fatalf("terminal delivery intent remains: %v, %v", ids, err)
 	}
 }
 

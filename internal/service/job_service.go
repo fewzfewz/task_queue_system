@@ -17,6 +17,7 @@ import (
 	apperr "task-queue-system/internal/errors"
 	"task-queue-system/internal/jobs"
 	"task-queue-system/internal/jobtypes"
+	"task-queue-system/internal/metrics"
 	"task-queue-system/internal/queue"
 	"task-queue-system/internal/sse"
 	"task-queue-system/internal/storage/models"
@@ -94,6 +95,14 @@ func (s *JobService) isJobTypeAllowed(ctx context.Context, jobType string) bool 
 
 // Store returns the underlying models.Store.
 func (s *JobService) Store() models.Store { return s.store }
+
+func (s *JobService) deliveryOutbox() (models.DeliveryOutbox, error) {
+	outbox, ok := s.store.(models.DeliveryOutbox)
+	if !ok {
+		return nil, fmt.Errorf("job store does not support durable delivery intents")
+	}
+	return outbox, nil
+}
 
 // CreateJob validates a new request, saves it to the DB, and enqueues it.
 func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
@@ -193,17 +202,30 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 		batch = append(batch, j)
 	}
 
-	if err := s.store.SaveBatch(ctx, batch); err != nil {
+	outbox, err := s.deliveryOutbox()
+	if err != nil {
+		return nil, apperr.NewInternal("failed to persist job batch", err)
+	}
+	deliveryIDs := make(map[string]bool, len(batch))
+	for _, j := range batch {
+		if len(j.Dependencies) == 0 {
+			deliveryIDs[j.ID] = true
+		}
+	}
+	if err := outbox.SaveBatchWithDelivery(ctx, batch, deliveryIDs); err != nil {
 		return nil, apperr.NewInternal("failed to persist job batch", err)
 	}
 
 	failed := make(map[int]error)
 	for i, j := range batch {
-		if len(j.Dependencies) > 0 {
+		if !deliveryIDs[j.ID] {
 			continue
 		}
 		if err := s.queue.Enqueue(ctx, j); err != nil {
 			s.logger.Error("failed to enqueue batch member to active queue", "job_id", j.ID, "error", err)
+			failed[i] = err
+		} else if err := outbox.MarkDeliveryConfirmed(ctx, j.ID); err != nil {
+			s.logger.Error("failed to confirm batch delivery", "job_id", j.ID, "error", err)
 			failed[i] = err
 		}
 	}
@@ -319,7 +341,12 @@ func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[
 		}
 	}
 
-	if err := s.store.Save(ctx, job); err != nil {
+	outbox, err := s.deliveryOutbox()
+	if err != nil {
+		return nil, apperr.NewInternal("failed to persist job", err)
+	}
+	deliver := job.Status != jobs.StatusRecurring && allMet
+	if err := outbox.SaveWithDelivery(ctx, job, deliver); err != nil {
 		s.logger.Error("failed to persist job", "job_id", job.ID, "error", err)
 		if strings.Contains(err.Error(), "idx_jobs_dedup_key_unique") || strings.Contains(err.Error(), "duplicate key") {
 			return nil, apperr.NewConflict("job with this dedup_key already exists concurrently")
@@ -328,10 +355,14 @@ func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[
 	}
 
 	// Only enqueue to Redis if it's an actual active job (not a recurring template)
-	if job.Status != jobs.StatusRecurring && allMet {
+	if deliver {
 		if err := s.queue.Enqueue(ctx, job); err != nil {
 			s.logger.Error("failed to enqueue job", "job_id", job.ID, "error", err)
 			return job, apperr.NewInternal("failed to enqueue job", err)
+		}
+		if err := outbox.MarkDeliveryConfirmed(ctx, job.ID); err != nil {
+			s.logger.Error("failed to confirm queue delivery", "job_id", job.ID, "error", err)
+			return job, apperr.NewInternal("failed to confirm queue delivery", err)
 		}
 	}
 
@@ -395,34 +426,66 @@ func (s *JobService) dependenciesComplete(ctx context.Context, ids []string) (bo
 	return true, nil
 }
 
-// ReconcilePendingDeliveries repairs records saved before queue delivery failed
-// or its acknowledgement was lost. RedisQueue.Enqueue is idempotent for jobs
-// already waiting in a priority list or the delayed set.
+// ReconcilePendingDeliveries drains durable delivery intents after a failed or
+// ambiguous enqueue. Each successful batch is removed, so later ticks progress
+// beyond the per-tick work budget instead of repeatedly scanning the same jobs.
 func (s *JobService) ReconcilePendingDeliveries(ctx context.Context) (int, error) {
 	const pageSize = 100
-	cutoff := time.Now().UTC().Add(-time.Minute)
+	const maxBatches = 10
+	cutoff := time.Now().UTC()
+	outbox, err := s.deliveryOutbox()
+	if err != nil {
+		return 0, err
+	}
+	if backfiller, ok := s.store.(interface{ BackfillLegacyDeliveries(context.Context) error }); ok {
+		if err := backfiller.BackfillLegacyDeliveries(ctx); err != nil {
+			return 0, fmt.Errorf("backfill legacy delivery intents: %w", err)
+		}
+	}
+	defer func() {
+		if pending, err := outbox.CountPendingDeliveries(ctx); err == nil {
+			metrics.DeliveryOutboxPending.Set(float64(pending))
+		}
+	}()
 	var recovered int
-	for page := 0; page < 20; page++ {
-		candidates, err := s.store.ListJobs(ctx, "", string(jobs.StatusPending), "", pageSize, page*pageSize)
+	for batch := 0; batch < maxBatches; batch++ {
+		ids, err := outbox.ListPendingDeliveries(ctx, cutoff, pageSize)
 		if err != nil {
 			return recovered, err
 		}
-		for _, j := range candidates {
-			if j.CreatedAt.After(cutoff) || j.CronExpr != "" {
+		if len(ids) == 0 {
+			break
+		}
+		for _, id := range ids {
+			if err := ctx.Err(); err != nil {
+				return recovered, err
+			}
+			j, err := s.store.GetByID(ctx, id)
+			if errors.Is(err, models.ErrJobNotFound) {
+				if err := outbox.MarkDeliveryConfirmed(ctx, id); err != nil {
+					return recovered, err
+				}
 				continue
 			}
-			if len(j.Dependencies) > 0 {
-				ready, err := s.dependenciesComplete(ctx, j.Dependencies)
-				if err != nil || !ready {
-					continue
+			if err != nil {
+				return recovered, err
+			}
+			if j.Status != jobs.StatusPending {
+				if err := outbox.MarkDeliveryConfirmed(ctx, id); err != nil {
+					return recovered, err
 				}
+				continue
 			}
 			if err := s.queue.Enqueue(ctx, j); err != nil {
 				return recovered, fmt.Errorf("reconcile job %s: %w", j.ID, err)
 			}
+			if err := outbox.MarkDeliveryConfirmed(ctx, id); err != nil {
+				return recovered, fmt.Errorf("confirm delivery for job %s: %w", id, err)
+			}
 			recovered++
+			metrics.DeliveryRecoveredTotal.Inc()
 		}
-		if len(candidates) < pageSize {
+		if len(ids) < pageSize {
 			break
 		}
 	}

@@ -37,7 +37,6 @@ var (
 		Help: "Total number of worker processes that drained cleanly before shutdown.",
 	})
 
-
 	// WorkerUtilization tracks the number of busy workers.
 	WorkerUtilization = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "task_queue_worker_busy",
@@ -79,6 +78,14 @@ var (
 		Name: "task_queue_dual_store_sync_errors_total",
 		Help: "Total number of secondary store write/sync failures in DualStore.",
 	}, []string{"operation"})
+
+	// DeliveryOutboxPending is set by the scheduler after each recovery pass.
+	DeliveryOutboxPending = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "task_queue_delivery_outbox_pending",
+		Help: "Jobs persisted but not yet confirmed in the Redis queue.",
+	})
+	DeliveryRecoveredTotal = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "task_queue_delivery_recovered_total",
+		Help: "Pending delivery intents confirmed by scheduler recovery.",
+	})
 )
-
-

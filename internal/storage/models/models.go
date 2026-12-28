@@ -124,6 +124,16 @@ type Store interface {
 	RevokeClient(ctx context.Context, tenantID string) error
 }
 
+// DeliveryOutbox atomically records a new job and its queue-delivery intent.
+// A delivery remains pending until Redis enqueue has been confirmed.
+type DeliveryOutbox interface {
+	SaveWithDelivery(ctx context.Context, job *jobs.Job, deliver bool) error
+	SaveBatchWithDelivery(ctx context.Context, batch []*jobs.Job, deliveryIDs map[string]bool) error
+	ListPendingDeliveries(ctx context.Context, before time.Time, limit int) ([]string, error)
+	CountPendingDeliveries(ctx context.Context) (int64, error)
+	MarkDeliveryConfirmed(ctx context.Context, jobID string) error
+}
+
 // ClientRecord represents a registered tenant in the system.
 type ClientRecord struct {
 	TenantID  string    `json:"tenant_id"`
@@ -141,18 +151,20 @@ var ErrClientNotFound = fmt.Errorf("client not found")
 // InMemoryStore is a goroutine-safe, map-backed Store.
 // Use it for local development, integration tests, and as a drop-in mock.
 type InMemoryStore struct {
-	mu      sync.RWMutex
-	data    map[string]*jobs.Job
-	dlq     map[string]*jobs.Job
-	clients map[string]string // apiKeyHash -> tenantID
+	mu       sync.RWMutex
+	data     map[string]*jobs.Job
+	dlq      map[string]*jobs.Job
+	clients  map[string]string // apiKeyHash -> tenantID
+	delivery map[string]time.Time
 }
 
 // NewInMemoryStore returns an initialised InMemoryStore.
 func NewInMemoryStore() *InMemoryStore {
 	return &InMemoryStore{
-		data:    make(map[string]*jobs.Job),
-		dlq:     make(map[string]*jobs.Job),
-		clients: make(map[string]string),
+		data:     make(map[string]*jobs.Job),
+		dlq:      make(map[string]*jobs.Job),
+		clients:  make(map[string]string),
+		delivery: make(map[string]time.Time),
 	}
 }
 

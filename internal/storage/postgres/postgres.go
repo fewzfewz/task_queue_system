@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"task-queue-system/internal/jobs"
@@ -116,6 +117,14 @@ func (s *PostgresStore) Close() {
 }
 
 func (s *PostgresStore) Save(ctx context.Context, job *jobs.Job) error {
+	return s.saveWithExec(ctx, s.pool, job)
+}
+
+type jobExecer interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+func (s *PostgresStore) saveWithExec(ctx context.Context, exec jobExecer, job *jobs.Job) error {
 	payload, _ := json.Marshal(job.Payload)
 	depsJSON, _ := json.Marshal(job.Dependencies)
 	var url, secret *string
@@ -155,7 +164,7 @@ func (s *PostgresStore) Save(ctx context.Context, job *jobs.Job) error {
 	if !job.ExpiresAt.IsZero() {
 		expAt = &job.ExpiresAt
 	}
-	_, err := s.pool.Exec(ctx, query,
+	_, err := exec.Exec(ctx, query,
 		job.ID, job.TenantID, job.Type, payload, string(job.Status), string(job.Priority),
 		job.Retries, job.MaxRetries, job.CorrelationID, job.Timeout,
 		job.Version, job.RunAt, time.Now().UTC(),
@@ -167,6 +176,10 @@ func (s *PostgresStore) Save(ctx context.Context, job *jobs.Job) error {
 }
 
 func (s *PostgresStore) SaveBatch(ctx context.Context, batch []*jobs.Job) error {
+	return s.saveBatchWithExec(ctx, s.pool, batch)
+}
+
+func (s *PostgresStore) saveBatchWithExec(ctx context.Context, exec jobExecer, batch []*jobs.Job) error {
 	if len(batch) == 0 {
 		return nil
 	}
@@ -214,7 +227,7 @@ func (s *PostgresStore) SaveBatch(ctx context.Context, batch []*jobs.Job) error 
 			job.Progress, url, secret, events, lastStatus, attempts, nullIfEmpty(job.DedupKey), string(depsJSON), nullIfEmpty(job.ShardKey), nullIfEmpty(job.CronExpr), expAt)
 	}
 
-	_, err := s.pool.Exec(ctx, query, args...)
+	_, err := exec.Exec(ctx, query, args...)
 	return err
 }
 

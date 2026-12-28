@@ -411,6 +411,8 @@ curl http://localhost:8080/workers -H "X-API-Key: secret-api-key"
 - PostgreSQL is optional unless `STORE_BACKEND=postgres` or `STORE_BACKEND=dual`.
 - Vault is optional and only used when configured.
 - Prometheus is optional but required if you want to scrape metrics.
+- New jobs are saved with a durable delivery intent. The API tries Redis enqueue immediately; if confirmation fails, it returns the saved job ID with `ENQUEUE_UNCONFIRMED`, and the scheduler retries the intent. Clients should check that job ID before retrying their request.
+- PostgreSQL stores the intent in `job_delivery_outbox` in the same transaction as the job; Redis stores both in one transaction. Migration 011 seeds eligible older PostgreSQL pending jobs, and the scheduler incrementally seeds older Redis pending records. The scheduler processes pending intents in bounded batches and continues on later ticks until the backlog is clear. `task_queue_delivery_outbox_pending` and `task_queue_delivery_recovered_total` expose recovery progress.
 
 ## Job Types
 

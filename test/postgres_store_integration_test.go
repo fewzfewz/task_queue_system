@@ -90,3 +90,33 @@ func TestPostgresStoreIntegrationWorkflow(t *testing.T) {
 		t.Fatal("expected at least one job in list")
 	}
 }
+
+func TestPostgresDeliveryOutboxAtomicBatch(t *testing.T) {
+	store, ctx := newPostgresStore(t)
+	defer store.Close()
+
+	first := jobs.NewJob("email", nil, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+	second := jobs.NewJob("email", nil, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+	if err := store.SaveBatchWithDelivery(ctx, []*jobs.Job{first, second}, map[string]bool{first.ID: true}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := store.ListPendingDeliveries(ctx, time.Now().Add(time.Minute), 10)
+	if err != nil || len(ids) != 1 || ids[0] != first.ID {
+		t.Fatalf("pending delivery = %v, %v", ids, err)
+	}
+	if err := store.MarkDeliveryConfirmed(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	duplicate := jobs.NewJob("email", nil, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+	if err := store.SaveBatchWithDelivery(ctx, []*jobs.Job{duplicate, duplicate}, map[string]bool{duplicate.ID: true}); err == nil {
+		t.Fatal("expected duplicate batch to fail")
+	}
+	if _, err := store.GetByID(ctx, duplicate.ID); err == nil {
+		t.Fatal("failed batch persisted a job outside its delivery transaction")
+	}
+	ids, err = store.ListPendingDeliveries(ctx, time.Now().Add(time.Minute), 10)
+	if err != nil || len(ids) != 0 {
+		t.Fatalf("failed batch left a delivery intent: %v, %v", ids, err)
+	}
+}

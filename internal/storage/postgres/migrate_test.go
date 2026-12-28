@@ -280,12 +280,12 @@ func TestFullMigrationCycle_Up_Down_Up(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatalf("failed to query schema_migrations: %v", err)
 	}
-	if count != 10 {
-		t.Fatalf("expected 10 applied migrations, got %d", count)
+	if count != 11 {
+		t.Fatalf("expected 11 applied migrations, got %d", count)
 	}
 
 	// 2. Rollback DOWN to zero
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 11; i++ {
 		if err := RollbackLastMigration(ctx, connStr, dir, nil); err != nil {
 			t.Fatalf("RollbackLastMigration step %d failed: %v", i+1, err)
 		}
@@ -306,8 +306,8 @@ func TestFullMigrationCycle_Up_Down_Up(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatalf("failed to query schema_migrations after re-apply: %v", err)
 	}
-	if count != 10 {
-		t.Fatalf("expected 10 applied migrations after re-apply, got %d", count)
+	if count != 11 {
+		t.Fatalf("expected 11 applied migrations after re-apply, got %d", count)
 	}
 }
 
@@ -331,7 +331,7 @@ func TestMigration_FreshInstall(t *testing.T) {
 		t.Fatalf("RunMigrations failed on fresh install: %v", err)
 	}
 
-	for _, table := range []string{"jobs", "clients", "jobs_archive", "dead_letter_jobs", "audit_logs", "schema_migrations"} {
+	for _, table := range []string{"jobs", "clients", "jobs_archive", "dead_letter_jobs", "audit_logs", "job_delivery_outbox", "schema_migrations"} {
 		var exists bool
 		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=$1)`, table).Scan(&exists); err != nil || !exists {
 			t.Fatalf("table %s was not created on fresh install", table)
@@ -343,8 +343,8 @@ func TestMigration_FreshInstall(t *testing.T) {
 	}
 
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 10 {
-		t.Fatalf("expected exactly 10 canonical rows in ledger, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 11 {
+		t.Fatalf("expected exactly 11 canonical rows in ledger, got %d", count)
 	}
 }
 
@@ -390,8 +390,8 @@ func TestMigration_LegacyFullUpgrade(t *testing.T) {
 
 	// Step 4: Verify ledger is fully reconciled to canonical names
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 10 {
-		t.Fatalf("expected exactly 10 canonical migrations, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 11 {
+		t.Fatalf("expected exactly 11 canonical migrations, got %d", count)
 	}
 
 	for canonical := range legacyVersions {
@@ -402,7 +402,7 @@ func TestMigration_LegacyFullUpgrade(t *testing.T) {
 	}
 
 	// Step 5: Verify sequential rollback works cleanly down to 0
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 11; i++ {
 		if err := RollbackLastMigration(ctx, connStr, dir, nil); err != nil {
 			t.Fatalf("rollback step %d failed after legacy reconciliation: %v", i+1, err)
 		}
@@ -439,14 +439,14 @@ func TestMigration_LegacyPartialUpgrade(t *testing.T) {
 	_, _ = pool.Exec(ctx, `UPDATE schema_migrations SET version = '003_add_progress' WHERE version = '004_add_progress'`)
 	_, _ = pool.Exec(ctx, `UPDATE schema_migrations SET version = '004_add_cron_expr' WHERE version = '005_add_cron_expr'`)
 
-	// Re-run RunMigrations: should reconcile 002-004 and apply 006-010
+	// Re-run RunMigrations: should reconcile 002-004 and apply through 011
 	if err := RunMigrations(ctx, pool, dir, nil); err != nil {
 		t.Fatalf("partial upgrade failed: %v", err)
 	}
 
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 10 {
-		t.Fatalf("expected exactly 10 migrations after partial upgrade, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 11 {
+		t.Fatalf("expected exactly 11 migrations after partial upgrade, got %d", count)
 	}
 }
 
@@ -476,8 +476,8 @@ func TestMigration_DuplicatedLedgerRepair(t *testing.T) {
 
 	var preCount int
 	_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&preCount)
-	if preCount != 18 {
-		t.Fatalf("expected 18 duplicate rows before repair, got %d", preCount)
+	if preCount != 19 {
+		t.Fatalf("expected 19 duplicate rows before repair, got %d", preCount)
 	}
 
 	// Run migration to trigger duplicate repair
@@ -487,8 +487,8 @@ func TestMigration_DuplicatedLedgerRepair(t *testing.T) {
 
 	var postCount int
 	_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&postCount)
-	if postCount != 10 {
-		t.Fatalf("expected 10 canonical rows after duplicate repair, got %d", postCount)
+	if postCount != 11 {
+		t.Fatalf("expected 11 canonical rows after duplicate repair, got %d", postCount)
 	}
 }
 
@@ -506,6 +506,10 @@ func TestMigration_DirectLegacyRollback(t *testing.T) {
 	dir := resolveRepoMigrationsDir()
 	if err := RunMigrations(ctx, pool, dir, nil); err != nil {
 		t.Fatalf("initial migration failed: %v", err)
+	}
+	// Remove the new migration so the legacy audit migration is the latest.
+	if err := RollbackLastMigration(ctx, connStr, dir, nil); err != nil {
+		t.Fatalf("rollback delivery outbox migration: %v", err)
 	}
 
 	// Change top migration to its legacy name: 010_create_audit_logs -> 009_create_audit_logs
@@ -647,8 +651,8 @@ func TestMigration_ConcurrentRunners_AdvisoryLockSerialization(t *testing.T) {
 	}
 
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 10 {
-		t.Fatalf("expected exactly 10 migrations after concurrent execution, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 11 {
+		t.Fatalf("expected exactly 11 migrations after concurrent execution, got %d", count)
 	}
 }
 
