@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -67,6 +68,35 @@ func RequireAuth(cfg *config.Config, sessions session.Store, store models.Store)
 			}
 
 			if rawKey != "" {
+				if strings.HasPrefix(rawKey, "tq_scoped_") {
+					// Scoped credentials are header-only and rechecked in the database
+					// on every request so revocation takes effect immediately.
+					if r.Header.Get("X-API-Key") == "" {
+						sendJSONError(w, http.StatusUnauthorized, "UNAUTHORIZED", "scoped keys must use the X-API-Key header")
+						return
+					}
+					credentialStore, ok := store.(models.ScopedCredentialStore)
+					if !ok {
+						sendJSONError(w, http.StatusUnauthorized, "UNAUTHORIZED", "scoped credentials are unavailable")
+						return
+					}
+					sum := sha256.Sum256([]byte(rawKey))
+					credential, err := credentialStore.VerifyScopedCredential(ctx, hex.EncodeToString(sum[:]))
+					if err != nil {
+						sendJSONError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid API key")
+						return
+					}
+					scopes := make(map[string]struct{}, len(credential.Scopes))
+					for _, scope := range credential.Scopes {
+						scopes[scope] = struct{}{}
+					}
+					ctx = context.WithValue(ctx, ContextKeyAuthType, AuthTypeAPIKey)
+					ctx = context.WithValue(ctx, ContextKeyRole, RoleTenantClient)
+					ctx = context.WithValue(ctx, ContextKeyTenantID, credential.TenantID)
+					ctx = context.WithValue(ctx, ContextKeyScopes, scopes)
+					next.ServeHTTP(w, r.WithContext(ctx))
+					return
+				}
 				// Fast-path: operator's own static API key grants admin access
 				// without a DB round-trip.
 				if cfg.ApiKey != "" && rawKey == cfg.ApiKey {
@@ -112,6 +142,22 @@ func RequireAuth(cfg *config.Config, sessions session.Store, store models.Store)
 			}
 
 			sendJSONError(w, http.StatusUnauthorized, "UNAUTHORIZED", "missing or invalid credentials")
+		})
+	}
+}
+
+// RequireScope restricts newly issued tenant keys to their explicit actions.
+// Existing tenant keys remain unrestricted until they are rotated away.
+func RequireScope(scope string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if scopes, scoped := r.Context().Value(ContextKeyScopes).(map[string]struct{}); scoped {
+				if _, allowed := scopes[scope]; !allowed {
+					sendJSONError(w, http.StatusForbidden, "FORBIDDEN", "API key lacks required scope")
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
 		})
 	}
 }

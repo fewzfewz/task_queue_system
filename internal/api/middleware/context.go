@@ -30,6 +30,25 @@ const (
 	RoleViewer       = "viewer"        // Read-only session
 )
 
+// Service-key scopes apply only to newly issued scoped tenant credentials.
+const (
+	ScopeJobsRead       = "jobs:read"
+	ScopeJobsWrite      = "jobs:write"
+	ScopeJobsControl    = "jobs:control"
+	ScopeEventsRead     = "events:read"
+	ScopeWebhooksManage = "webhooks:manage"
+	ScopeOperatorOnly   = "operator:only" // cannot be issued to a tenant key
+)
+
+func ValidCredentialScope(scope string) bool {
+	switch scope {
+	case ScopeJobsRead, ScopeJobsWrite, ScopeJobsControl, ScopeEventsRead, ScopeWebhooksManage:
+		return true
+	default:
+		return false
+	}
+}
+
 // SessionFromContext returns the authenticated session, if any.
 func SessionFromContext(ctx context.Context) *session.Session {
 	s, _ := ctx.Value(ContextKeySession).(*session.Session)

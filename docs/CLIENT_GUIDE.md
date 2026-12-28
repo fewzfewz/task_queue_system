@@ -2,6 +2,39 @@
 
 TaskQueue accepts jobs over HTTP and runs them asynchronously. Each client uses a tenant API key in the `X-API-Key` header. Keep that key on the server side; the operator provisions it through the account or admin interface.
 
+## Scoped service keys
+
+For PostgreSQL and dual-store deployments, an admin can issue multiple expiring
+service keys for an existing tenant. Use the operator API key or an admin session:
+
+```bash
+curl -X POST http://localhost:8080/api/v1/clients/tenant-a/keys \
+  -H 'X-API-Key: YOUR_OPERATOR_API_KEY' \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"order-producer","scopes":["jobs:write","jobs:read"],"expires_at":"2027-06-01T00:00:00Z"}'
+```
+
+The response contains `credential` metadata and `api_key` once. Store the key
+in a secret manager and send it only in `X-API-Key`. `GET
+/api/v1/clients/{tenant_id}/keys` lists metadata; `DELETE
+/api/v1/clients/{tenant_id}/keys/{id}` revokes a key. Revocation and expiration
+take effect on the next request. Deleting the tenant revokes all its scoped
+keys. These endpoints require an admin principal. Rotate by issuing a new key,
+switching clients, then revoking the old key.
+
+| Scope | Routes |
+|---|---|
+| `jobs:read` | Job list/detail/dependencies, stats, and tenant DLQ reads |
+| `jobs:write` | Single and batch submission |
+| `jobs:control` | Progress, cancel, pause, resume, DLQ replay and delete |
+| `events:read` | SSE event stream (use a client that sends headers) |
+| `webhooks:manage` | Webhook list/detail/deliveries/create/update/delete |
+
+Operator administration routes cannot be accessed with scoped tenant keys.
+Existing `tq_live_` tenant keys continue to work during migration and have
+their existing broad permissions; replace them with scoped keys per client.
+Rotating the legacy tenant key also revokes all scoped keys for that tenant.
+
 ## Submit a job
 
 Use a registered job type. Built-in types include `email`, `image`, and `http`; an operator can register a custom type for an external worker. The following example uses `email` and requires an email handler to be configured on the worker.

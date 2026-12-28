@@ -39,6 +39,82 @@ func (m *mockStore) RegisterClient(_ context.Context, tenantID, hash string) err
 	return nil
 }
 
+type scopedMockStore struct {
+	*mockStore
+	credential *models.ScopedCredential
+	revoked    bool
+}
+
+func (m *scopedMockStore) CreateScopedCredential(context.Context, *models.ScopedCredential, string) error {
+	return nil
+}
+func (m *scopedMockStore) ListScopedCredentials(context.Context, string) ([]*models.ScopedCredential, error) {
+	return nil, nil
+}
+func (m *scopedMockStore) RevokeScopedCredential(context.Context, string, string) error {
+	m.revoked = true
+	return nil
+}
+func (m *scopedMockStore) VerifyScopedCredential(context.Context, string) (*models.ScopedCredential, error) {
+	if m.revoked {
+		return nil, models.ErrClientNotFound
+	}
+	return m.credential, nil
+}
+
+func TestScopedKeyAuthorizationAndImmediateRevocation(t *testing.T) {
+	store := &scopedMockStore{mockStore: newMockStore(nil), credential: &models.ScopedCredential{
+		TenantID: "tenant-a", Scopes: []string{ScopeJobsRead},
+	}}
+	h := RequireAuth(&config.Config{}, session.NewStore(time.Hour), store)(
+		RequireScope(ScopeJobsRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if TenantIDFromContext(r.Context()) != "tenant-a" {
+				t.Error("wrong tenant context")
+			}
+			w.WriteHeader(http.StatusOK)
+		})))
+	request := func(path string) int {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("X-API-Key", "tq_scoped_test")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if got := request("/jobs"); got != http.StatusOK {
+		t.Fatalf("valid key: got %d", got)
+	}
+	store.revoked = true
+	if got := request("/jobs"); got != http.StatusUnauthorized {
+		t.Fatalf("revoked key: got %d", got)
+	}
+}
+
+func TestScopedKeyScopeAndURLRestrictions(t *testing.T) {
+	store := &scopedMockStore{mockStore: newMockStore(nil), credential: &models.ScopedCredential{
+		TenantID: "tenant-a", Scopes: []string{ScopeJobsRead},
+	}}
+	auth := RequireAuth(&config.Config{}, session.NewStore(time.Hour), store)
+	write := auth(RequireScope(ScopeJobsWrite)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})))
+	req := httptest.NewRequest(http.MethodPost, "/jobs", nil)
+	req.Header.Set("X-API-Key", "tq_scoped_test")
+	rec := httptest.NewRecorder()
+	write.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("missing scope: got %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/events?api_key=tq_scoped_test", nil)
+	rec = httptest.NewRecorder()
+	auth(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("scoped URL key must not authorize")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("scoped URL key: got %d", rec.Code)
+	}
+}
+
 // hashKey hashes a raw key the same way the middleware does.
 func hashKey(raw string) string {
 	sum := sha256.Sum256([]byte(raw))

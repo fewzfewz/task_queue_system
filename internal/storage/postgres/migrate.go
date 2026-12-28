@@ -128,6 +128,21 @@ func checkIndexExists(ctx context.Context, q dbExecQuerier, table, index string,
 type schemaValidatorFunc func(ctx context.Context, q dbExecQuerier) error
 
 var migrationValidators = map[string]schemaValidatorFunc{
+	"012_create_scoped_credentials": func(ctx context.Context, q dbExecQuerier) error {
+		if err := checkTableExists(ctx, q, "client_api_credentials"); err != nil {
+			return err
+		}
+		for col, typ := range map[string]string{
+			"id": "uuid", "tenant_id": "character varying", "name": "character varying",
+			"key_hash": "character varying", "scopes": "ARRAY", "created_at": "timestamp with time zone",
+			"expires_at": "timestamp with time zone", "revoked_at": "timestamp with time zone",
+		} {
+			if err := checkColumnExists(ctx, q, "client_api_credentials", col, typ); err != nil {
+				return err
+			}
+		}
+		return checkIndexExists(ctx, q, "client_api_credentials", "idx_client_api_credentials_tenant", false)
+	},
 	"003_create_clients": func(ctx context.Context, q dbExecQuerier) error {
 		if err := checkTableExists(ctx, q, "clients"); err != nil {
 			return err

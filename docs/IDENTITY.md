@@ -7,6 +7,9 @@ trusted issuer and map exact `groups` claim values to `admin` and/or `viewer`.
 Users with no mapped group are denied. Tenant API keys remain separate machine
 credentials.
 
+For machine integrations, use expiring tenant service keys with explicit
+permissions. See [the client guide](CLIENT_GUIDE.md#scoped-service-keys).
+
 Register `https://queue.example.com/api/v1/oidc/callback` as the provider's
 redirect URI. Configure the API with:
 

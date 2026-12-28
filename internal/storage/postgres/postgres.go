@@ -814,8 +814,18 @@ func (s *PostgresStore) ListClients(ctx context.Context) ([]*models.ClientRecord
 }
 
 func (s *PostgresStore) RevokeClient(ctx context.Context, tenantID string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM clients WHERE tenant_id = $1`, tenantID)
-	return err
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `UPDATE client_api_credentials SET revoked_at = NOW() WHERE tenant_id = $1 AND revoked_at IS NULL`, tenantID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM clients WHERE tenant_id = $1`, tenantID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 func (s *PostgresStore) scanJobs(rows pgx.Rows) ([]*jobs.Job, error) {
 	var results []*jobs.Job

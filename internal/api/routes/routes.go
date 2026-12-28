@@ -76,8 +76,12 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 
 	// clientRead registers an authenticated GET route accessible to any authenticated principal
 	// (admin, tenant client, or viewer).
-	clientRead := func(pattern string, fn http.HandlerFunc) {
-		mux.Handle(pattern, auth(http.HandlerFunc(fn)))
+	clientRead := func(pattern, scope string, fn http.HandlerFunc) {
+		var mw http.Handler = http.HandlerFunc(fn)
+		if scope != "" {
+			mw = middleware.RequireScope(scope)(mw)
+		}
+		mux.Handle(pattern, auth(mw))
 	}
 
 	// operatorRead registers an authenticated GET route restricted to operator/admin or viewer.
@@ -88,8 +92,9 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 	}
 
 	// clientWrite registers an authenticated mutation route accessible to admin and tenant clients.
-	clientWrite := func(pattern string, fn http.HandlerFunc) {
-		mw := middleware.RequireAnyRole(middleware.RoleAdmin, middleware.RoleTenantClient)(http.HandlerFunc(fn))
+	clientWrite := func(pattern, scope string, fn http.HandlerFunc) {
+		var mw http.Handler = middleware.RequireAnyRole(middleware.RoleAdmin, middleware.RoleTenantClient)(http.HandlerFunc(fn))
+		mw = middleware.RequireScope(scope)(mw)
 		mw = csrf(mw)
 		mux.Handle(pattern, auth(mw))
 	}
@@ -102,34 +107,34 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 		mux.Handle(pattern, auth(mw))
 	}
 
-	clientRead("GET /jobs", h.ListJobs)
-	clientRead("GET /jobs/{id}", h.GetJobStatus)
-	clientRead("GET /api/v1/jobs/{id}", h.GetJobStatus)
-	clientRead("GET /api/v1/jobs/{id}/deps", h.GetJobDeps)
-	clientRead("GET /api/v1/stats", h.GetStats)
-	clientRead("GET /workers", h.GetWorkers)
-	clientRead("GET /events", h.JobEventsSSE)
-	clientRead("GET /api/v1/events", h.JobEventsSSE)
-	clientRead("GET /api/v1/dlq", h.ListFailedJobs)
-	clientRead("GET /api/v1/dlq/{id}", h.GetFailedJobDetail)
-	clientRead("GET /api/v1/circuit-breakers", h.GetCircuitBreakers)
-	clientRead("GET /api/v1/rate-limits", h.GetRateLimits)
-	clientRead("GET /api/v1/client/me", h.GetClientInfo)
-	clientRead("GET /api/v1/job-types", h.ListJobTypes)
+	clientRead("GET /jobs", middleware.ScopeJobsRead, h.ListJobs)
+	clientRead("GET /jobs/{id}", middleware.ScopeJobsRead, h.GetJobStatus)
+	clientRead("GET /api/v1/jobs/{id}", middleware.ScopeJobsRead, h.GetJobStatus)
+	clientRead("GET /api/v1/jobs/{id}/deps", middleware.ScopeJobsRead, h.GetJobDeps)
+	clientRead("GET /api/v1/stats", middleware.ScopeJobsRead, h.GetStats)
+	clientRead("GET /workers", middleware.ScopeOperatorOnly, h.GetWorkers)
+	clientRead("GET /events", middleware.ScopeEventsRead, h.JobEventsSSE)
+	clientRead("GET /api/v1/events", middleware.ScopeEventsRead, h.JobEventsSSE)
+	clientRead("GET /api/v1/dlq", middleware.ScopeJobsRead, h.ListFailedJobs)
+	clientRead("GET /api/v1/dlq/{id}", middleware.ScopeJobsRead, h.GetFailedJobDetail)
+	clientRead("GET /api/v1/circuit-breakers", middleware.ScopeOperatorOnly, h.GetCircuitBreakers)
+	clientRead("GET /api/v1/rate-limits", middleware.ScopeOperatorOnly, h.GetRateLimits)
+	clientRead("GET /api/v1/client/me", "", h.GetClientInfo)
+	clientRead("GET /api/v1/job-types", middleware.ScopeOperatorOnly, h.ListJobTypes)
 
 	operatorRead("GET /api/v1/clients", h.ListClients)
 	operatorRead("GET /api/v1/audit-logs", h.ListAuditLogs)
 	operatorRead("GET /api/v1/operator/external-workers/health", h.ListExternalWorkerHealth)
 	operatorRead("GET /api/v1/operator/paused-queues", h.GetPausedQueues)
 
-	clientWrite("POST /jobs", h.CreateJob)
-	clientWrite("POST /jobs/batch", h.CreateJobBatch)
-	clientWrite("PATCH /jobs/{id}/progress", h.UpdateJobProgress)
-	clientWrite("POST /jobs/{id}/cancel", h.CancelJob)
-	clientWrite("POST /jobs/{id}/pause", h.PauseJob)
-	clientWrite("POST /jobs/{id}/resume", h.ResumeJob)
-	clientWrite("POST /api/v1/dlq/{id}/replay", h.ReplayFailedJob)
-	clientWrite("DELETE /api/v1/dlq/{id}", h.DeleteFailedJob)
+	clientWrite("POST /jobs", middleware.ScopeJobsWrite, h.CreateJob)
+	clientWrite("POST /jobs/batch", middleware.ScopeJobsWrite, h.CreateJobBatch)
+	clientWrite("PATCH /jobs/{id}/progress", middleware.ScopeJobsControl, h.UpdateJobProgress)
+	clientWrite("POST /jobs/{id}/cancel", middleware.ScopeJobsControl, h.CancelJob)
+	clientWrite("POST /jobs/{id}/pause", middleware.ScopeJobsControl, h.PauseJob)
+	clientWrite("POST /jobs/{id}/resume", middleware.ScopeJobsControl, h.ResumeJob)
+	clientWrite("POST /api/v1/dlq/{id}/replay", middleware.ScopeJobsControl, h.ReplayFailedJob)
+	clientWrite("DELETE /api/v1/dlq/{id}", middleware.ScopeJobsControl, h.DeleteFailedJob)
 
 	operatorWrite("DELETE /api/v1/dlq", h.BulkPurgeDLQ)
 	operatorWrite("POST /api/v1/circuit-breakers/reset/{type}", h.ResetCircuitBreaker)
@@ -139,6 +144,9 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 	operatorWrite("DELETE /api/v1/clients/{tenant_id}", h.RevokeClient)
 	operatorWrite("POST /api/v1/clients/{tenant_id}/rotate", h.RotateClientKey)
 	operatorWrite("PUT /api/v1/clients/{tenant_id}/config", h.UpdateClientConfig)
+	operatorWrite("POST /api/v1/clients/{tenant_id}/keys", h.CreateScopedKey)
+	operatorRead("GET /api/v1/clients/{tenant_id}/keys", h.ListScopedKeys)
+	operatorWrite("DELETE /api/v1/clients/{tenant_id}/keys/{id}", h.RevokeScopedKey)
 
 	// Operator Panic Buttons
 	operatorWrite("POST /api/v1/operator/queue/{type}/pause", h.PauseQueue)
@@ -148,12 +156,12 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 	mux.Handle("POST /api/v1/logout", auth(csrf(http.HandlerFunc(h.Logout))))
 
 	if webhookStore != nil {
-		clientRead("GET /api/v1/webhooks", h.ListWebhooks)
-		clientRead("GET /api/v1/webhooks/{id}", h.GetWebhook)
-		clientRead("GET /api/v1/webhooks/{id}/deliveries", h.GetWebhookDeliveries)
-		clientWrite("POST /api/v1/webhooks", h.RegisterWebhook)
-		clientWrite("PUT /api/v1/webhooks/{id}", h.UpdateWebhook)
-		clientWrite("DELETE /api/v1/webhooks/{id}", h.DeleteWebhook)
+		clientRead("GET /api/v1/webhooks", middleware.ScopeWebhooksManage, h.ListWebhooks)
+		clientRead("GET /api/v1/webhooks/{id}", middleware.ScopeWebhooksManage, h.GetWebhook)
+		clientRead("GET /api/v1/webhooks/{id}/deliveries", middleware.ScopeWebhooksManage, h.GetWebhookDeliveries)
+		clientWrite("POST /api/v1/webhooks", middleware.ScopeWebhooksManage, h.RegisterWebhook)
+		clientWrite("PUT /api/v1/webhooks/{id}", middleware.ScopeWebhooksManage, h.UpdateWebhook)
+		clientWrite("DELETE /api/v1/webhooks/{id}", middleware.ScopeWebhooksManage, h.DeleteWebhook)
 	}
 
 	mux.HandleFunc("GET /swagger/", httpSwagger.Handler(
