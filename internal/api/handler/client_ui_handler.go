@@ -8,25 +8,25 @@ import (
 // ServeClientPortal renders the client registration page.
 func (h *JobHandler) ServeClientRegisterPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
-	fmt.Fprint(w, clientRegisterHTML)
+	fmt.Fprint(w, withTheme(clientRegisterHTML))
 }
 
 // ServeClientLoginPage renders the client API-key login page.
 func (h *JobHandler) ServeClientLoginPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
-	fmt.Fprint(w, clientLoginHTML)
+	fmt.Fprint(w, withTheme(clientLoginHTML))
 }
 
 // ServeClientDashboard renders the full client dashboard (SPA, key stored in localStorage).
 func (h *JobHandler) ServeClientDashboard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
-	fmt.Fprint(w, clientDashboardHTML)
+	fmt.Fprint(w, withTheme(clientDashboardHTML))
 }
 
 // ServeLandingPage renders the public-facing landing page with inline client registration.
 func (h *JobHandler) ServeLandingPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
-	fmt.Fprint(w, landingHTML)
+	fmt.Fprint(w, withTheme(landingHTML))
 }
 
 /*
@@ -325,6 +325,8 @@ const landingHTML = `<!DOCTYPE html>
   </a>
   <div class="nav-links">
     <a href="/features">Features</a>
+    <a href="/how-it-works">How it works</a>
+    <a href="/use-cases">Use cases</a>
     <a href="/docs">Docs</a>
     <a href="/docs/sdk">Dev SDK</a>
     <a href="/ui">Operator UI</a>
@@ -336,14 +338,14 @@ const landingHTML = `<!DOCTYPE html>
 <!-- Hero -->
 <section class="hero">
   <div class="hero-copy">
-    <div class="hero-badge"><span class="dot"></span>Production Ready</div>
-    <h2>Background jobs that<br><span class="grad">never drop the ball</span></h2>
-    <p>Background job processing system optimized with ultra modern, and ultra-modern production.</p>
+    <div class="hero-badge"><span class="dot"></span>Queue, process, observe</div>
+    <h2>Background jobs that <span class="grad">keep moving</span></h2>
+    <p>Move slow work out of the request path. Submit a job, set its priority and retry policy, then follow its progress from one place.</p>
     <div class="hero-actions">
       <a href="#register" class="btn-hero primary"><i class="fas fa-rocket"></i> Get Your API Key</a>
       <a href="/swagger/" class="btn-hero ghost"><i class="fas fa-book"></i> API Docs</a>
     </div>
-    <div class="hero-note">Note: You can register to get a free tier.</div>
+    <div class="hero-note"><i class="fas fa-shield-halved"></i> Your tenant's jobs stay scoped to its API key.</div>
   </div>
   <div class="hero-visual">
     <div class="terminal-wrapper"><div class="terminal">
@@ -361,9 +363,9 @@ const landingHTML = `<!DOCTYPE html>
       <div class="term-line" style="margin-top:12px"><span class="tc-prompt">$</span> <span class="tc-cmd">curl /jobs -H "X-API-Key: tq_live_a8f2..."</span> <span class="cursor"></span></div>
       </div>
       <div class="stat-chips">
-        <div class="stat-chip"><div class="sc-val">99.9%</div><div class="sc-lbl">Uptime</div></div>
-        <div class="stat-chip"><div class="sc-val">&lt;5ms</div><div class="sc-lbl">Enqueue</div></div>
-        <div class="stat-chip"><div class="sc-val">∞</div><div class="sc-lbl">Scale</div></div>
+        <div class="stat-chip"><div class="sc-val">01</div><div class="sc-lbl">Submit</div></div>
+        <div class="stat-chip"><div class="sc-val">02</div><div class="sc-lbl">Process</div></div>
+        <div class="stat-chip"><div class="sc-val">03</div><div class="sc-lbl">Track</div></div>
       </div>
     </div>
   </div>
@@ -373,31 +375,37 @@ const landingHTML = `<!DOCTYPE html>
 <div class="bottom-layout">
   <!-- Features -->
   <section class="features" id="features">
-    <div style="font-size: 24px; font-weight: 700; margin-bottom: 24px;">Why TaskQueue's Grid</div>
+    <div class="section-header"><span class="section-tag">Built for background work</span><h3>A clear path from request to result</h3><p>Give each job the right priority, watch its progress, and recover failed work with the tools already in the queue.</p></div>
     <div class="feat-grid">
       <div class="feat-card">
         <div class="feat-icon" style="background:rgba(99,102,241,.15);color:var(--accent2)"><i class="fas fa-list-ol"></i></div>
         <h4>Priority Queues</h4>
+        <p>Move urgent jobs ahead of routine work with high, medium, and low priority tiers.</p>
       </div>
       <div class="feat-card">
         <div class="feat-icon" style="background:rgba(251,191,36,.15);color:var(--warn)"><i class="fas fa-sync"></i></div>
         <h4>Automatic Retries</h4>
+        <p>Retry transient failures with backoff and a configurable retry limit.</p>
       </div>
       <div class="feat-card">
         <div class="feat-icon" style="background:rgba(248,113,113,.15);color:var(--bad)"><i class="fas fa-bolt"></i></div>
         <h4>Circuit Breakers</h4>
+        <p>Pause a failing handler before it creates a wider backlog.</p>
       </div>
       <div class="feat-card">
         <div class="feat-icon" style="background:rgba(52,211,153,.15);color:var(--good)"><i class="fas fa-broadcast-tower"></i></div>
         <h4>Real-time SSE</h4>
+        <p>See job events and status changes as they happen in the dashboard.</p>
       </div>
       <div class="feat-card">
         <div class="feat-icon" style="background:rgba(56,189,248,.15);color:var(--accent4)"><i class="fas fa-project-diagram"></i></div>
         <h4>DAG Dependencies</h4>
+        <p>Coordinate work that must finish before another task can begin.</p>
       </div>
       <div class="feat-card">
         <div class="feat-icon" style="background:rgba(192,132,252,.15);color:var(--accent3)"><i class="fas fa-satellite-dish"></i></div>
         <h4>Webhook Callbacks</h4>
+        <p>Send updates to your service when selected job events occur.</p>
       </div>
     </div>
   </section>
@@ -407,6 +415,8 @@ const landingHTML = `<!DOCTYPE html>
     <div class="register-card" id="register-form-wrap">
       <div class="rc-head">
         <div class="rc-icon"><i class="fas fa-key"></i></div>
+        <h3>Create your tenant</h3>
+        <p>Choose an ID and get the API key for your own queue.</p>
       </div>
       <div id="reg-alert" class="alert-box"></div>
       <div class="form-group">
@@ -661,7 +671,7 @@ const clientRegisterHTML = `<!DOCTYPE html>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <style>
     ` + clientSharedCSS + `
-    body{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;overflow:hidden;}
+    body{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px 20px;overflow-x:hidden;overflow-y:auto;}
     .auth-bg{
       position:fixed;inset:0;z-index:0;
       background:radial-gradient(ellipse 80% 80% at 50% -20%,rgba(99,102,241,.25),transparent),
@@ -854,7 +864,7 @@ const clientLoginHTML = `<!DOCTYPE html>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <style>
     ` + clientSharedCSS + `
-    body{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;overflow:hidden;}
+    body{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px 20px;overflow-x:hidden;overflow-y:auto;}
     .auth-bg{
       position:fixed;inset:0;z-index:0;
       background:radial-gradient(ellipse 80% 80% at 50% -20%,rgba(99,102,241,.25),transparent),
@@ -1207,6 +1217,7 @@ const clientDashboardHTML = `<!DOCTYPE html>
     <button class="nav-item" id="nav-docs" onclick="showPage('docs','How To Use','Quick reference for all API actions')">
       <i class="fas fa-book-open"></i> Documentation
     </button>
+    <a class="nav-item" href="/"><i class="fas fa-arrow-up-right-from-square"></i> Public site</a>
   </div>
   <div class="sidebar-footer">
     <div class="avatar" id="avatar-initials">?</div>
@@ -1214,7 +1225,7 @@ const clientDashboardHTML = `<!DOCTYPE html>
       <div class="user-name" id="sidebar-tenant">Loading...</div>
       <div class="user-role">Client Tenant</div>
     </div>
-    <button class="logout-btn" onclick="logout()"><i class="fas fa-sign-out-alt"></i></button>
+    <button class="logout-btn" onclick="logout()" aria-label="Sign out"><i class="fas fa-sign-out-alt"></i></button>
   </div>
 </nav>
 
@@ -1222,8 +1233,9 @@ const clientDashboardHTML = `<!DOCTYPE html>
 <div id="main">
   <div id="topbar">
     <div class="left">
-      <button class="menu-btn" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button>
+      <button class="menu-btn" onclick="toggleSidebar()" aria-label="Open navigation"><i class="fas fa-bars" aria-hidden="true"></i><span>Menu</span></button>
       <div class="page-title">
+        <span class="topbar-eyebrow">TaskQueue / Client</span>
         <h3 id="page-title-h3">Dashboard</h3>
         <p id="page-title-p">Monitor your queue health</p>
       </div>
@@ -1238,6 +1250,11 @@ const clientDashboardHTML = `<!DOCTYPE html>
 
     <!-- ════ OVERVIEW PAGE ════ -->
     <div class="page active" id="page-overview">
+      <section class="dashboard-intro" aria-labelledby="client-overview-title">
+        <div><span class="dashboard-kicker"><i class="fas fa-layer-group" aria-hidden="true"></i> Your workspace</span><h1 id="client-overview-title">Background work, under control</h1><p>Submit jobs, follow progress, and review results for your tenant.</p></div>
+        <div class="dashboard-intro-actions"><button class="btn btn-primary" onclick="showPage('submit','Submit Job','Create and dispatch a new background job')"><i class="fas fa-plus" aria-hidden="true"></i> Submit job</button><button class="btn btn-secondary" onclick="showPage('jobs','My Jobs','All jobs for your tenant'); loadJobs()"><i class="fas fa-list-check" aria-hidden="true"></i> View jobs</button></div>
+      </section>
+      <div class="dashboard-section-heading"><div><span class="dashboard-kicker">At a glance</span><h2>Job activity</h2></div><p>Current totals for your tenant</p></div>
       <div class="stats-grid" id="stats-grid">
         <div class="stat-card"><div class="stat-icon" style="background:var(--info-bg);color:var(--info)"><i class="fas fa-circle-dot"></i></div><div class="stat-label">Pending</div><div class="stat-value" id="s-pending">—</div><div class="stat-desc">Queued for processing</div></div>
         <div class="stat-card"><div class="stat-icon" style="background:rgba(99,102,241,.12);color:var(--accent2)"><i class="fas fa-gear fa-spin"></i></div><div class="stat-label">Processing</div><div class="stat-value" id="s-processing">—</div><div class="stat-desc">Currently running</div></div>
@@ -1247,6 +1264,7 @@ const clientDashboardHTML = `<!DOCTYPE html>
         <div class="stat-card"><div class="stat-icon" style="background:rgba(52,211,153,.08);color:#6ee7b7"><i class="fas fa-chart-line"></i></div><div class="stat-label">Total Jobs</div><div class="stat-value" id="s-total">—</div><div class="stat-desc">All time</div></div>
       </div>
 
+      <div class="overview-panels">
       <div class="section-card">
         <div class="section-title"><i class="fas fa-bolt" style="color:var(--accent2);margin-right:6px"></i>Live Job Stream</div>
         <div id="live-events" style="max-height:300px;overflow-y:auto;font-family:'SF Mono','Fira Code',monospace;font-size:12px;line-height:1.8">
@@ -1257,11 +1275,12 @@ const clientDashboardHTML = `<!DOCTYPE html>
       <div class="section-card">
         <div class="table-header">
           <h4><i class="fas fa-clock-rotate-left" style="color:var(--muted2);margin-right:8px"></i>Recent Jobs</h4>
-          <button class="btn btn-sm btn-secondary" onclick="loadRecentJobs()"><i class="fas fa-rotate"></i></button>
+          <button class="btn btn-sm btn-secondary" onclick="loadRecentJobs()" aria-label="Refresh recent jobs"><i class="fas fa-rotate"></i></button>
         </div>
         <div id="recent-jobs-table">
           <p style="color:var(--muted);font-size:13px;text-align:center;padding:20px">Loading...</p>
         </div>
+      </div>
       </div>
     </div>
 
@@ -1283,10 +1302,10 @@ const clientDashboardHTML = `<!DOCTYPE html>
             <div class="form-row">
               <div class="form-group">
                 <label>Priority</label>
-                <div class="priority-group" id="priority-group">
-                  <div class="priority-btn selected" onclick="setPriority('low',this)">Low</div>
-                  <div class="priority-btn" onclick="setPriority('medium',this)">Medium</div>
-                  <div class="priority-btn" onclick="setPriority('high',this)">High</div>
+                <div class="priority-group" id="priority-group" role="group" aria-label="Priority">
+                  <button type="button" class="priority-btn selected" aria-pressed="true" onclick="setPriority('low',this)">Low</button>
+                  <button type="button" class="priority-btn" aria-pressed="false" onclick="setPriority('medium',this)">Medium</button>
+                  <button type="button" class="priority-btn" aria-pressed="false" onclick="setPriority('high',this)">High</button>
                 </div>
               </div>
               <div class="form-group">
@@ -1372,7 +1391,7 @@ const clientDashboardHTML = `<!DOCTYPE html>
               <option value="failed">Failed</option>
               <option value="paused">Paused</option>
             </select>
-            <button class="btn btn-sm btn-secondary" onclick="loadJobs()"><i class="fas fa-rotate"></i></button>
+            <button class="btn btn-sm btn-secondary" onclick="loadJobs()" aria-label="Refresh jobs"><i class="fas fa-rotate"></i></button>
           </div>
         </div>
         <div style="overflow-x:auto" id="jobs-table-wrap">
@@ -1525,6 +1544,7 @@ const clientDashboardHTML = `<!DOCTYPE html>
     </div>
 
   </div><!-- /content -->
+  <footer class="app-footer"><span>TaskQueue <span class="footer-dot">·</span> Client workspace</span><div><a href="/docs">Documentation</a><a href="/features">Features</a><a href="/">Public site</a></div></footer>
 </div><!-- /main -->
 </div><!-- /layout -->
 
@@ -2028,8 +2048,9 @@ async function resumeJob(id) {
 // ── Submit Job ────────────────────────────────────────────────────────
 function setPriority(val, el) {
   selectedPriority = val;
-  document.querySelectorAll('.priority-btn').forEach(b => b.classList.remove('selected'));
+  document.querySelectorAll('.priority-btn').forEach(b => { b.classList.remove('selected'); b.setAttribute('aria-pressed', 'false'); });
   el.classList.add('selected');
+  el.setAttribute('aria-pressed', 'true');
 }
 
 async function submitJob() {

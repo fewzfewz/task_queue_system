@@ -54,6 +54,8 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 	mux.HandleFunc("GET /api/v1/oidc/callback", h.OIDCCallback)
 	mux.HandleFunc("GET /api/v1/session", h.GetSession)
 	mux.HandleFunc("GET /features", h.ServeFeaturesPage)
+	mux.HandleFunc("GET /how-it-works", h.ServeHowItWorksPage)
+	mux.HandleFunc("GET /use-cases", h.ServeUseCasesPage)
 	mux.HandleFunc("GET /docs", h.ServeDocsPage)
 	mux.HandleFunc("GET /docs/sdk", h.ServeSDKPage)
 	mux.HandleFunc("GET /", h.ServeLandingPage) // public landing + registration

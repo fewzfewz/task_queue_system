@@ -11,7 +11,7 @@ import (
 // contains no secrets; it authenticates against the session API on load.
 func (h *JobHandler) ServeAppUI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html")
-	fmt.Fprint(w, appHTML)
+	fmt.Fprint(w, withTheme(appHTML))
 }
 
 // ServeLoginPage renders the standalone login page.
@@ -27,7 +27,7 @@ func (h *JobHandler) ServeLoginPage(w http.ResponseWriter, r *http.Request) {
 	if h.oidcRequireSSO {
 		page = strings.Replace(page, `<div id="local-login">`, `<div id="local-login" style="display:none">`, 1)
 	}
-	fmt.Fprint(w, page)
+	fmt.Fprint(w, withTheme(page))
 }
 
 const demoLoginCardsHTML = `<div class="demo-section">
@@ -452,6 +452,9 @@ const appHTML = `<!DOCTYPE html>
         <a class="nav-item" data-page="jobtypes" data-admin onclick="showPage('jobtypes');loadJobTypes()">
           <i class="fas fa-tags"></i> Job Types
         </a>
+        <div class="nav-label">Resources</div>
+        <a class="nav-item" href="/docs"><i class="fas fa-book-open"></i> Documentation</a>
+        <a class="nav-item" href="/"><i class="fas fa-arrow-up-right-from-square"></i> Public site</a>
       </div>
       <div class="sidebar-footer">
         <span class="user"><i class="fas fa-user-circle"></i> Admin</span>
@@ -463,8 +466,9 @@ const appHTML = `<!DOCTYPE html>
     <div id="main">
       <div id="topbar">
         <div class="left">
-          <button onclick="toggleSidebar()"><i class="fas fa-bars"></i></button>
+          <button onclick="toggleSidebar()" aria-label="Open navigation"><i class="fas fa-bars" aria-hidden="true"></i><span>Menu</span></button>
           <div class="title-section">
+            <span class="topbar-eyebrow">TaskQueue / Operator</span>
             <h3 id="page-title">Dashboard</h3>
             <p id="page-desc">System overview and statistics</p>
           </div>
@@ -482,6 +486,10 @@ const appHTML = `<!DOCTYPE html>
 
         <!-- Page: Dashboard -->
         <div id="page-dashboard" class="page active">
+          <section class="dashboard-intro" aria-labelledby="operator-overview-title">
+            <div><span class="dashboard-kicker"><i class="fas fa-wave-square" aria-hidden="true"></i> Operations overview</span><h1 id="operator-overview-title">Your queue at a glance</h1><p>Monitor throughput, inspect live activity, and act on issues from one workspace.</p></div>
+            <div class="dashboard-intro-actions"><button class="btn-primary" data-admin onclick="showPage('jobs')"><i class="fas fa-plus" aria-hidden="true"></i> Create job</button><button class="btn-secondary" onclick="showPage('search')"><i class="fas fa-magnifying-glass" aria-hidden="true"></i> Find a job</button></div>
+          </section>
           <div id="sse-bar" class="reconnecting" role="status" aria-live="polite">
             <span class="sse-dot"></span>
             <span id="sse-bar-text">Connecting to live event stream…</span>
@@ -502,11 +510,12 @@ const appHTML = `<!DOCTYPE html>
             </div>
           </div>
 
+          <div class="dashboard-section-heading"><div><span class="dashboard-kicker">At a glance</span><h2>Queue signals</h2></div><p>Current values across your system</p></div>
           <div class="stats-grid">
-            <div class="stat-card" id="card-pending"><div class="stat-label">Pending Jobs</div><div id="stat-pending" class="stat-value">—</div><div class="stat-desc">Queued work</div></div>
-            <div class="stat-card" id="card-dlq"><div class="stat-label">Failed Jobs</div><div id="stat-dlq" class="stat-value">—</div><div class="stat-desc">Dead letter queue</div></div>
-            <div class="stat-card" id="card-cb"><div class="stat-label">Open Circuits</div><div id="stat-cb" class="stat-value">—</div><div class="stat-desc">Circuit breakers open</div></div>
-            <div class="stat-card" id="card-rl"><div class="stat-label">Rate Limited</div><div id="stat-rl" class="stat-value">—</div><div class="stat-desc">Tenants at limit</div></div>
+            <div class="stat-card" id="card-pending"><div class="stat-card-top"><span class="stat-label">Pending jobs</span><span class="stat-symbol"><i class="fas fa-layer-group" aria-hidden="true"></i></span></div><div id="stat-pending" class="stat-value">—</div><div class="stat-desc">Queued work</div></div>
+            <div class="stat-card" id="card-dlq"><div class="stat-card-top"><span class="stat-label">Failed jobs</span><span class="stat-symbol danger"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i></span></div><div id="stat-dlq" class="stat-value">—</div><div class="stat-desc">Dead letter queue</div></div>
+            <div class="stat-card" id="card-cb"><div class="stat-card-top"><span class="stat-label">Open circuits</span><span class="stat-symbol warning"><i class="fas fa-shield-halved" aria-hidden="true"></i></span></div><div id="stat-cb" class="stat-value">—</div><div class="stat-desc">Circuit breakers open</div></div>
+            <div class="stat-card" id="card-rl"><div class="stat-card-top"><span class="stat-label">Rate limited</span><span class="stat-symbol"><i class="fas fa-gauge-high" aria-hidden="true"></i></span></div><div id="stat-rl" class="stat-value">—</div><div class="stat-desc">Tenants at limit</div></div>
           </div>
 
           <div class="grid-2" style="align-items:start;">
@@ -563,7 +572,7 @@ const appHTML = `<!DOCTYPE html>
                   </select>
                 </div>
                 <div class="form-row">
-                  <div class="form-group"><label>Priority</label><input id="create-priority" value="medium" /></div>
+                  <div class="form-group"><label for="create-priority">Priority</label><select id="create-priority"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></div>
                   <div class="form-group"><label>Tenant ID</label><input id="create-tenant" value="tenant-a" /></div>
                   <div class="form-group"><label>TTL (s)</label><input id="create-ttl" placeholder="Optional" /></div>
                 </div>
@@ -579,6 +588,7 @@ const appHTML = `<!DOCTYPE html>
                   <span id="admin-payload-title">Job Payload</span>
                   <button type="button" class="btn-secondary btn-sm" id="admin-payload-toggle" onclick="adminTogglePayloadMode()" style="font-size:11px"><i class="fas fa-code"></i> JSON</button>
                 </div>
+                <p class="field-help">Fields change with the selected job type. Use JSON mode for a raw payload.</p>
                 <div id="admin-payload-fields"></div>
                 <div id="admin-payload-json-wrap" class="hidden">
                   <textarea id="create-payload">{"to":"user@example.com","body":"Welcome!"}</textarea>
@@ -597,19 +607,19 @@ const appHTML = `<!DOCTYPE html>
         <div id="page-search" class="page">
           <div class="section-card">
             <div class="section-title"><i class="fas fa-search"></i> Search Jobs</div>
-            <div class="grid-3" style="grid-template-columns:1fr 1fr 1fr 1fr;">
+            <div class="grid-3 search-filters">
               <div class="form-group"><label>Filter by Type</label><input id="search-type" value="email" /></div>
               <div class="form-group"><label>Filter by Status</label><input id="search-status" value="" placeholder="pending/processing/completed/failed/recurring" /></div>
               <div class="form-group"><label>Tenant ID</label><input id="search-tenant" placeholder="Optional" /></div>
               <div class="form-group"><label>Full-Text Payload</label><input id="search-query" placeholder="e.g. error, JSON text" /></div>
             </div>
-            <div class="form-row" style="grid-template-columns:1fr 1fr 2fr;margin-bottom:12px;">
+            <div class="form-row search-paging">
               <div class="form-group"><label>Page</label><input id="search-page" type="number" value="1" /></div>
               <div class="form-group"><label>Limit</label><input id="search-limit" type="number" value="20" /></div>
               <div style="display:flex;align-items:flex-end;gap:8px;">
                 <button class="btn-primary" onclick="searchJobs()"><i class="fas fa-search"></i> Search</button>
-                <button class="btn-secondary" onclick="prevPage()"><i class="fas fa-chevron-left"></i></button>
-                <button class="btn-secondary" onclick="nextPage()"><i class="fas fa-chevron-right"></i></button>
+                <button class="btn-secondary" onclick="prevPage()" aria-label="Previous page"><i class="fas fa-chevron-left"></i></button>
+                <button class="btn-secondary" onclick="nextPage()" aria-label="Next page"><i class="fas fa-chevron-right"></i></button>
               </div>
             </div>
             <table>
@@ -806,6 +816,7 @@ const appHTML = `<!DOCTYPE html>
         </div>
 
       </div>
+      <footer class="app-footer"><span>TaskQueue <span class="footer-dot">·</span> Operator workspace</span><div><a href="/docs">Documentation</a><a href="/features">Features</a><a href="/">Public site</a></div></footer>
     </div>
   </div>
   </div>
@@ -1078,7 +1089,7 @@ const appHTML = `<!DOCTYPE html>
         let input = f.type === 'textarea' ? '<textarea id="apf-'+f.id+'" rows="3" placeholder="'+(f.placeholder||'')+'"></textarea>'
           : f.type === 'select' ? '<select id="apf-'+f.id+'">'+(f.options||[]).map(o=>'<option'+(o===f.default?' selected':'')+'>'+o+'</option>').join('')+'</select>'
           : '<input id="apf-'+f.id+'" type="'+(f.type||'text')+'" placeholder="'+(f.placeholder||'')+'">';
-        return '<div class="form-group"><label>'+f.label+req+'</label>'+input+'</div>';
+        return '<div class="form-group"><label for="apf-'+f.id+'">'+f.label+req+'</label>'+input+'</div>';
       }).join('');
     }
     function adminTogglePayloadMode() {
@@ -1891,11 +1902,14 @@ const loginPageHTML = `<!DOCTYPE html>
 <body>
   <div class="login-card" id="card">
     <div class="logo"><i class="fas fa-tasks"></i></div>
-    <h1>Task Queue</h1>
+    <span class="auth-eyebrow">TaskQueue / Operator</span>
+    <h1>Welcome back</h1>
     <p>Sign in to manage jobs, workers, and monitor the system</p>
     <div id="local-login">
-    <input id="login-user" type="text" placeholder="Username" autocomplete="username" autofocus />
-    <input id="login-pass" type="password" placeholder="Password" autocomplete="current-password" />
+    <label for="login-user">Username</label>
+    <input id="login-user" type="text" placeholder="Your username" autocomplete="username" autofocus />
+    <label for="login-pass">Password</label>
+    <input id="login-pass" type="password" placeholder="Your password" autocomplete="current-password" />
     <button id="login-btn">Sign In</button>
     <div id="login-error" class="error">Invalid credentials</div>
     </div>
