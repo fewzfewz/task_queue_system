@@ -48,7 +48,10 @@ func connectPool(t *testing.T, connStr string) *pgxpool.Pool {
 
 func cleanTestDB(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
-	_, err := pool.Exec(ctx, `DROP TABLE IF EXISTS jobs, clients, jobs_archive, dead_letter_jobs, audit_logs, test_orders, test_users, schema_migrations CASCADE`)
+	_, err := pool.Exec(ctx, `DROP TABLE IF EXISTS jobs, clients, client_api_credentials, jobs_archive, dead_letter_jobs, audit_logs, job_delivery_outbox, kafka_job_event_outbox, kafka_event_outbox_settings, test_orders, test_users, schema_migrations CASCADE`)
+	if err == nil {
+		_, err = pool.Exec(ctx, `DROP FUNCTION IF EXISTS record_kafka_job_event()`)
+	}
 	if err != nil {
 		t.Fatalf("cleanTestDB failed: %v", err)
 	}
@@ -280,12 +283,12 @@ func TestFullMigrationCycle_Up_Down_Up(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatalf("failed to query schema_migrations: %v", err)
 	}
-	if count != 11 {
-		t.Fatalf("expected 11 applied migrations, got %d", count)
+	if count != 13 {
+		t.Fatalf("expected 13 applied migrations, got %d", count)
 	}
 
 	// 2. Rollback DOWN to zero
-	for i := 0; i < 11; i++ {
+	for i := 0; i < 13; i++ {
 		if err := RollbackLastMigration(ctx, connStr, dir, nil); err != nil {
 			t.Fatalf("RollbackLastMigration step %d failed: %v", i+1, err)
 		}
@@ -306,8 +309,8 @@ func TestFullMigrationCycle_Up_Down_Up(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatalf("failed to query schema_migrations after re-apply: %v", err)
 	}
-	if count != 11 {
-		t.Fatalf("expected 11 applied migrations after re-apply, got %d", count)
+	if count != 13 {
+		t.Fatalf("expected 13 applied migrations after re-apply, got %d", count)
 	}
 }
 
@@ -331,7 +334,7 @@ func TestMigration_FreshInstall(t *testing.T) {
 		t.Fatalf("RunMigrations failed on fresh install: %v", err)
 	}
 
-	for _, table := range []string{"jobs", "clients", "jobs_archive", "dead_letter_jobs", "audit_logs", "job_delivery_outbox", "schema_migrations"} {
+	for _, table := range []string{"jobs", "clients", "client_api_credentials", "jobs_archive", "dead_letter_jobs", "audit_logs", "job_delivery_outbox", "kafka_job_event_outbox", "kafka_event_outbox_settings", "schema_migrations"} {
 		var exists bool
 		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name=$1)`, table).Scan(&exists); err != nil || !exists {
 			t.Fatalf("table %s was not created on fresh install", table)
@@ -343,8 +346,28 @@ func TestMigration_FreshInstall(t *testing.T) {
 	}
 
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 11 {
-		t.Fatalf("expected exactly 11 canonical rows in ledger, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 13 {
+		t.Fatalf("expected exactly 13 canonical rows in ledger, got %d", count)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO jobs (id, tenant_id, type, payload, status, priority)
+		VALUES ('before-kafka', 'tenant-a', 'email', '{}'::jsonb, 'pending', 'medium')`); err != nil {
+		t.Fatalf("insert before enabling Kafka events: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM kafka_job_event_outbox`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("Kafka outbox should be disabled by default: count=%d err=%v", count, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE kafka_event_outbox_settings SET enabled = TRUE`); err != nil {
+		t.Fatalf("enable Kafka outbox: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO jobs (id, tenant_id, type, payload, status, priority)
+		VALUES ('after-kafka', 'tenant-a', 'email', '{}'::jsonb, 'pending', 'medium')`); err != nil {
+		t.Fatalf("insert after enabling Kafka events: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE jobs SET status = 'completed' WHERE id = 'after-kafka'`); err != nil {
+		t.Fatalf("update Kafka event job: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM kafka_job_event_outbox WHERE job_id = 'after-kafka'`).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("Kafka outbox should contain create and status events: count=%d err=%v", count, err)
 	}
 }
 
@@ -390,8 +413,8 @@ func TestMigration_LegacyFullUpgrade(t *testing.T) {
 
 	// Step 4: Verify ledger is fully reconciled to canonical names
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 11 {
-		t.Fatalf("expected exactly 11 canonical migrations, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 13 {
+		t.Fatalf("expected exactly 13 canonical migrations, got %d", count)
 	}
 
 	for canonical := range legacyVersions {
@@ -402,7 +425,7 @@ func TestMigration_LegacyFullUpgrade(t *testing.T) {
 	}
 
 	// Step 5: Verify sequential rollback works cleanly down to 0
-	for i := 0; i < 11; i++ {
+	for i := 0; i < 13; i++ {
 		if err := RollbackLastMigration(ctx, connStr, dir, nil); err != nil {
 			t.Fatalf("rollback step %d failed after legacy reconciliation: %v", i+1, err)
 		}
@@ -445,8 +468,8 @@ func TestMigration_LegacyPartialUpgrade(t *testing.T) {
 	}
 
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 11 {
-		t.Fatalf("expected exactly 11 migrations after partial upgrade, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 13 {
+		t.Fatalf("expected exactly 13 migrations after partial upgrade, got %d", count)
 	}
 }
 
@@ -476,8 +499,8 @@ func TestMigration_DuplicatedLedgerRepair(t *testing.T) {
 
 	var preCount int
 	_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&preCount)
-	if preCount != 19 {
-		t.Fatalf("expected 19 duplicate rows before repair, got %d", preCount)
+	if preCount != 21 {
+		t.Fatalf("expected 21 duplicate rows before repair, got %d", preCount)
 	}
 
 	// Run migration to trigger duplicate repair
@@ -487,8 +510,8 @@ func TestMigration_DuplicatedLedgerRepair(t *testing.T) {
 
 	var postCount int
 	_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&postCount)
-	if postCount != 11 {
-		t.Fatalf("expected 11 canonical rows after duplicate repair, got %d", postCount)
+	if postCount != 13 {
+		t.Fatalf("expected 13 canonical rows after duplicate repair, got %d", postCount)
 	}
 }
 
@@ -507,9 +530,11 @@ func TestMigration_DirectLegacyRollback(t *testing.T) {
 	if err := RunMigrations(ctx, pool, dir, nil); err != nil {
 		t.Fatalf("initial migration failed: %v", err)
 	}
-	// Remove the new migration so the legacy audit migration is the latest.
-	if err := RollbackLastMigration(ctx, connStr, dir, nil); err != nil {
-		t.Fatalf("rollback delivery outbox migration: %v", err)
+	// Remove newer migrations so the legacy audit migration is latest.
+	for range 3 {
+		if err := RollbackLastMigration(ctx, connStr, dir, nil); err != nil {
+			t.Fatalf("rollback newer migration: %v", err)
+		}
 	}
 
 	// Change top migration to its legacy name: 010_create_audit_logs -> 009_create_audit_logs
@@ -651,8 +676,8 @@ func TestMigration_ConcurrentRunners_AdvisoryLockSerialization(t *testing.T) {
 	}
 
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 11 {
-		t.Fatalf("expected exactly 11 migrations after concurrent execution, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 13 {
+		t.Fatalf("expected exactly 13 migrations after concurrent execution, got %d", count)
 	}
 }
 

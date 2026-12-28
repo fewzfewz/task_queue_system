@@ -1,0 +1,12 @@
+.git
+.github
+.env
+bin
+logs
+sdk/python/__pycache__
+sdk/python/build
+sdk/python/*.egg-info
+sdk/typescript/node_modules
+sdk/typescript/dist
+sdk/typescript/test-dist
+coverage.out

@@ -128,6 +128,20 @@ func checkIndexExists(ctx context.Context, q dbExecQuerier, table, index string,
 type schemaValidatorFunc func(ctx context.Context, q dbExecQuerier) error
 
 var migrationValidators = map[string]schemaValidatorFunc{
+	"013_create_kafka_event_outbox": func(ctx context.Context, q dbExecQuerier) error {
+		if err := checkTableExists(ctx, q, "kafka_job_event_outbox"); err != nil {
+			return err
+		}
+		for col, typ := range map[string]string{
+			"id": "bigint", "job_id": "text", "tenant_id": "text", "job_type": "text",
+			"status": "text", "occurred_at": "timestamp with time zone",
+		} {
+			if err := checkColumnExists(ctx, q, "kafka_job_event_outbox", col, typ); err != nil {
+				return err
+			}
+		}
+		return nil
+	},
 	"012_create_scoped_credentials": func(ctx context.Context, q dbExecQuerier) error {
 		if err := checkTableExists(ctx, q, "client_api_credentials"); err != nil {
 			return err

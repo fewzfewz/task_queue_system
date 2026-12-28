@@ -89,6 +89,11 @@ jobs:
         env:
           POSTGRES_CONN_STR: postgres://tq:tq@localhost:5432/tq?sslmode=disable
 
+      - name: Run Kafka outbox integration test
+        run: go test -count=1 ./internal/kafkaadapter
+        env:
+          POSTGRES_CONN_STR: postgres://tq:tq@localhost:5432/tq?sslmode=disable
+
   sdk-packages:
     name: SDK package checks
     runs-on: ubuntu-latest

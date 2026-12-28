@@ -19,7 +19,7 @@ collect_redis_counts() {
 
 collect_postgres_counts() {
   local table count
-  for table in jobs dead_letter_jobs job_delivery_outbox clients client_api_credentials schema_migrations; do
+  for table in jobs dead_letter_jobs job_delivery_outbox kafka_job_event_outbox clients client_api_credentials schema_migrations; do
     count=$(pg_cmd "SELECT COUNT(*) FROM $table")
     printf 'postgres_%s\t%s\n' "$table" "$count"
   done
