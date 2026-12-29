@@ -2,6 +2,7 @@
   "name": "@fewzfewz/taskqueue-client",
   "version": "0.1.0",
   "description": "Node.js client and external worker helpers for Task Queue System",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fewzfewz/task_queue_system.git",
@@ -10,7 +11,7 @@
   "type": "commonjs",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist", "README.md"],
+  "files": ["dist", "README.md", "LICENSE"],
   "engines": {"node": ">=20"},
   "scripts": {
     "build": "tsc -p tsconfig.json",

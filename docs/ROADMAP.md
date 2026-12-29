@@ -13,8 +13,8 @@ The release gates in [PRODUCTION_CONTRACT.md](PRODUCTION_CONTRACT.md) remain ope
 production backup and failover qualification, capacity validation, and proof
 that 30-day archive and DLQ deletion keeps pace with load. The main CI workflow
 also has a YAML error at line 130; its repair is intentionally deferred.
-SDK packages and Kafka deployments are prepared, pending operator credentials,
-topic/registry ownership, and release decisions.
+MIT-licensed SDK packages and Kafka deployments are prepared, pending operator
+credentials, topic/registry ownership, and publication decisions.
 
 ---
 

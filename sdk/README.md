@@ -1,6 +1,13 @@
 # Task Queue Polyglot SDKs
 
 The Task Queue System provides native client and worker SDKs in **Go**, **Python**, and **TypeScript**.
+Each SDK is distributed under the MIT license. To build the three release
+artifacts locally, run `bash scripts/release/check-sdks.sh` from the repository
+root. It runs SDK tests, builds the Python wheel and source archive, packs the
+TypeScript package, verifies that each archive contains its license, and writes
+SHA-256 checksums to `/tmp/task-queue-sdk-release/SHA256SUMS` (or `RELEASE_OUT`).
+Review the artifacts and registry ownership before publishing. The Go SDK is
+a nested module; its release tag must have the form `pkg/tq/v0.1.0`.
 
 ---
 
