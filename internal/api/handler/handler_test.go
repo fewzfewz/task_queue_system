@@ -258,6 +258,61 @@ func TestCreateJobBatch_PayloadTooLarge(t *testing.T) {
 	}
 }
 
+func TestCreateJobBatch_LocalGraphReferences(t *testing.T) {
+	h, store := newTestHandler()
+	request := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/jobs/batch", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.CreateJobBatch(rec, req)
+		return rec
+	}
+	valid := `{"jobs":[{"type":"test","payload":{},"client_ref":"root"},{"type":"test","payload":{},"client_ref":"child","depends_on_refs":["root"]}]}`
+	rec := request(valid)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected graph creation, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var result dto.BatchJobResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Successful) != 2 {
+		t.Fatalf("expected two jobs, got %+v", result)
+	}
+	child, err := store.GetByID(context.Background(), result.Successful[1].Job.ID)
+	if err != nil || len(child.Dependencies) != 1 || child.Dependencies[0] != result.Successful[0].Job.ID {
+		t.Fatalf("graph dependency not saved: child=%+v err=%v", child, err)
+	}
+	cycle := `{"jobs":[{"type":"test","payload":{},"client_ref":"a","depends_on_refs":["b"]},{"type":"test","payload":{},"client_ref":"b","depends_on_refs":["a"]}]}`
+	if rec := request(cycle); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected cycle rejection with 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreateJobBatch_PreservesSchedulingAndTTL(t *testing.T) {
+	h, store := newTestHandler()
+	request := `{"jobs":[{"type":"test","payload":{},"ttl_seconds":90,"backoff_algorithm":"linear","backoff_jitter":"full"},{"type":"test","payload":{},"cron_expr":"*/5 * * * *"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/jobs/batch", bytes.NewBufferString(request))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.CreateJobBatch(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected batch creation, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var result dto.BatchJobResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.GetByID(context.Background(), result.Successful[0].Job.ID)
+	if err != nil || first.ExpiresAt.IsZero() || first.BackoffAlgorithm != jobs.BackoffLinear || first.BackoffJitter != jobs.JitterFull {
+		t.Fatalf("batch options not stored: first=%+v err=%v", first, err)
+	}
+	second, err := store.GetByID(context.Background(), result.Successful[1].Job.ID)
+	if err != nil || second.Status != jobs.StatusRecurring || !second.RunAt.After(time.Now()) {
+		t.Fatalf("recurring batch template not stored: second=%+v err=%v", second, err)
+	}
+}
+
 func TestCreateJob_MissingType(t *testing.T) {
 	h, _ := newTestHandler()
 

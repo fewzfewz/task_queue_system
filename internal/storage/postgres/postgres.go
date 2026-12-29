@@ -144,8 +144,9 @@ func (s *PostgresStore) saveWithExec(ctx context.Context, exec jobExecer, job *j
 			attempts, max_attempts, correlation_id, timeout_seconds,
 			version, scheduled_at, updated_at, progress,
 			webhook_url, webhook_secret, webhook_events, webhook_last_status, webhook_attempts,
-			dedup_key, dependencies, shard_key, cron_expr, expires_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+			dedup_key, dependencies, shard_key, cron_expr, expires_at,
+			paused, backoff_algorithm, backoff_jitter
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
 		ON CONFLICT (id) DO UPDATE SET
 			status = EXCLUDED.status,
 			attempts = EXCLUDED.attempts,
@@ -155,7 +156,10 @@ func (s *PostgresStore) saveWithExec(ctx context.Context, exec jobExecer, job *j
 			error = EXCLUDED.error,
 			scheduled_at = EXCLUDED.scheduled_at,
 			cron_expr = EXCLUDED.cron_expr,
-			expires_at = EXCLUDED.expires_at
+			expires_at = EXCLUDED.expires_at,
+			paused = EXCLUDED.paused,
+			backoff_algorithm = EXCLUDED.backoff_algorithm,
+			backoff_jitter = EXCLUDED.backoff_jitter
 	`
 	dedup := nullIfEmpty(job.DedupKey)
 	shard := nullIfEmpty(job.ShardKey)
@@ -171,6 +175,7 @@ func (s *PostgresStore) saveWithExec(ctx context.Context, exec jobExecer, job *j
 		job.Progress,
 		url, secret, events, lastStatus, attempts,
 		dedup, string(depsJSON), shard, cronExp, expAt,
+		job.Paused, string(job.BackoffAlgorithm), string(job.BackoffJitter),
 	)
 	return err
 }
@@ -190,10 +195,11 @@ func (s *PostgresStore) saveBatchWithExec(ctx context.Context, exec jobExecer, b
 			attempts, max_attempts, correlation_id, timeout_seconds,
 			version, scheduled_at, updated_at, progress,
 			webhook_url, webhook_secret, webhook_events, webhook_last_status, webhook_attempts,
-			dedup_key, dependencies, shard_key, cron_expr, expires_at
+			dedup_key, dependencies, shard_key, cron_expr, expires_at,
+			paused, backoff_algorithm, backoff_jitter
 		) VALUES `
 
-	args := make([]interface{}, 0, len(batch)*24)
+	args := make([]interface{}, 0, len(batch)*27)
 	for i, job := range batch {
 		payload, _ := json.Marshal(job.Payload)
 		depsJSON, _ := json.Marshal(job.Dependencies)
@@ -212,11 +218,11 @@ func (s *PostgresStore) saveBatchWithExec(ctx context.Context, exec jobExecer, b
 			query += ", "
 		}
 
-		offset := i * 24
-		query += fmt.Sprintf("($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)",
+		offset := i * 27
+		query += fmt.Sprintf("($%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d, $%d)",
 			offset+1, offset+2, offset+3, offset+4, offset+5, offset+6, offset+7, offset+8, offset+9, offset+10,
 			offset+11, offset+12, offset+13, offset+14, offset+15, offset+16, offset+17, offset+18, offset+19, offset+20,
-			offset+21, offset+22, offset+23, offset+24)
+			offset+21, offset+22, offset+23, offset+24, offset+25, offset+26, offset+27)
 
 		var expAt *time.Time
 		if !job.ExpiresAt.IsZero() {
@@ -224,7 +230,8 @@ func (s *PostgresStore) saveBatchWithExec(ctx context.Context, exec jobExecer, b
 		}
 		args = append(args, job.ID, job.TenantID, job.Type, payload, string(job.Status), string(job.Priority),
 			job.Retries, job.MaxRetries, job.CorrelationID, job.Timeout, job.Version, job.RunAt, time.Now().UTC(),
-			job.Progress, url, secret, events, lastStatus, attempts, nullIfEmpty(job.DedupKey), string(depsJSON), nullIfEmpty(job.ShardKey), nullIfEmpty(job.CronExpr), expAt)
+			job.Progress, url, secret, events, lastStatus, attempts, nullIfEmpty(job.DedupKey), string(depsJSON), nullIfEmpty(job.ShardKey), nullIfEmpty(job.CronExpr), expAt,
+			job.Paused, string(job.BackoffAlgorithm), string(job.BackoffJitter))
 	}
 
 	_, err := exec.Exec(ctx, query, args...)
@@ -254,7 +261,8 @@ func (s *PostgresStore) GetByID(ctx context.Context, id string) (*jobs.Job, erro
 			attempts, max_attempts, correlation_id, timeout_seconds,
 			version, scheduled_at, created_at, updated_at, processed_by, result, error, progress,
 			webhook_url, webhook_secret, webhook_events, webhook_last_status, webhook_attempts,
-			error_history, dedup_key, dependencies, shard_key, cron_expr, expires_at
+			error_history, dedup_key, dependencies, shard_key, cron_expr, expires_at,
+			paused, backoff_algorithm, backoff_jitter
 		FROM jobs WHERE id = $1
 	`
 	err := s.pool.QueryRow(ctx, query, id).Scan(
@@ -263,6 +271,7 @@ func (s *PostgresStore) GetByID(ctx context.Context, id string) (*jobs.Job, erro
 		&j.Version, &j.RunAt, &j.CreatedAt, &j.UpdatedAt, &processedBy, &res, &errStr, &j.Progress,
 		&webhookURL, &webhookSecret, &webhookEvents, &webhookLastStatus, &webhookAttempts,
 		&errHistoryJSON, &dedupKey, &depsJSON, &shardKey, &cronExp, &expiresAt,
+		&j.Paused, &j.BackoffAlgorithm, &j.BackoffJitter,
 	)
 
 	if err != nil {
@@ -408,7 +417,8 @@ func (s *PostgresStore) GetByWorkerAndStatus(ctx context.Context, workerID strin
 			progress,
 			webhook_url, webhook_secret, webhook_events, webhook_last_status, webhook_attempts,
 			error_history,
-			dedup_key, dependencies, shard_key, cron_expr, expires_at
+			dedup_key, dependencies, shard_key, cron_expr, expires_at,
+			paused, backoff_algorithm, backoff_jitter
 		FROM jobs WHERE processed_by = $1 AND status = $2
 	`
 	rows, err := s.pool.Query(ctx, query, workerID, string(status))
@@ -572,7 +582,8 @@ func (s *PostgresStore) ListJobs(ctx context.Context, tenantID string, status st
 			progress,
 			webhook_url, webhook_secret, webhook_events, webhook_last_status, webhook_attempts,
 			error_history,
-			dedup_key, dependencies, shard_key, cron_expr, expires_at
+			dedup_key, dependencies, shard_key, cron_expr, expires_at,
+			paused, backoff_algorithm, backoff_jitter
 		FROM jobs 
 		WHERE ($1 = '' OR tenant_id = $1)
 		  AND ($2 = '' OR status = $2)
@@ -623,7 +634,8 @@ func (s *PostgresStore) SearchJobs(ctx context.Context, filter models.JobFilter)
 			progress,
 			webhook_url, webhook_secret, webhook_events, webhook_last_status, webhook_attempts,
 			error_history,
-			dedup_key, dependencies, shard_key, cron_expr, expires_at
+			dedup_key, dependencies, shard_key, cron_expr, expires_at,
+			paused, backoff_algorithm, backoff_jitter
 		FROM jobs 
 		WHERE %s
 		ORDER BY created_at DESC
@@ -727,7 +739,8 @@ func (s *PostgresStore) GetByIDs(ctx context.Context, ids []string) ([]*jobs.Job
 		        progress,
 		        webhook_url, webhook_secret, webhook_events, webhook_last_status, webhook_attempts,
 		        error_history,
-		        dedup_key, dependencies, shard_key, cron_expr, expires_at
+		        dedup_key, dependencies, shard_key, cron_expr, expires_at,
+		        paused, backoff_algorithm, backoff_jitter
 		 FROM jobs WHERE id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -851,6 +864,7 @@ func (s *PostgresStore) scanJobs(rows pgx.Rows) ([]*jobs.Job, error) {
 			&webhookURL, &webhookSecret, &webhookEvents, &webhookLastStatus, &webhookAttempts,
 			&errHistoryJSON,
 			&dedupKey, &depsJSON, &shardKey, &cronExp, &expiresAt,
+			&j.Paused, &j.BackoffAlgorithm, &j.BackoffJitter,
 		)
 		if err != nil {
 			return nil, err
@@ -923,14 +937,14 @@ func (s *PostgresStore) ArchiveOldJobs(ctx context.Context, cutoff time.Time) (i
 			updated_at, scheduled_at, completed_at, processed_by, last_heartbeat_at,
 			webhook_url, webhook_secret, webhook_events, webhook_last_status,
 			webhook_attempts, error_history, dedup_key, dependencies, shard_key,
-			progress, cron_expr, expires_at
+			progress, cron_expr, expires_at, paused, backoff_algorithm, backoff_jitter
 		)
 		SELECT id, tenant_id, type, payload, status, priority, attempts, max_attempts,
 			error, result, correlation_id, timeout_seconds, version, created_at,
 			updated_at, scheduled_at, completed_at, processed_by, last_heartbeat_at,
 			webhook_url, webhook_secret, webhook_events, webhook_last_status,
 			webhook_attempts, error_history, dedup_key, dependencies, shard_key,
-			progress, cron_expr, expires_at FROM moved;
+			progress, cron_expr, expires_at, paused, backoff_algorithm, backoff_jitter FROM moved;
 	`
 	result, err := s.pool.Exec(ctx, query, cutoff)
 	if err != nil {
@@ -971,13 +985,15 @@ func (s *PostgresStore) MoveToDLQ(ctx context.Context, jobID string, reason stri
 			id, tenant_id, type, payload, priority, status, retries, max_retries,
 			cron_expr, created_at, updated_at, run_at, expires_at,
 			progress, webhook_url, webhook_secret, webhook_events, webhook_last_status,
-			webhook_attempts, error_history, dedup_key, dependencies, shard_key, dead_letter_reason
+			webhook_attempts, error_history, dedup_key, dependencies, shard_key, dead_letter_reason,
+			paused, backoff_algorithm, backoff_jitter
 		)
 		SELECT 
 			id, tenant_id, type, payload, priority, status, attempts, max_attempts,
 			cron_expr, created_at, updated_at, scheduled_at, expires_at,
 			progress, webhook_url, webhook_secret, array_to_string(webhook_events, ','), webhook_last_status::text,
-			webhook_attempts, error_history, dedup_key, dependencies, shard_key, $2
+			webhook_attempts, error_history, dedup_key, dependencies, shard_key, $2,
+			paused, backoff_algorithm, backoff_jitter
 		FROM moved;
 	`
 	result, err := s.pool.Exec(ctx, query, jobID, reason)
@@ -995,7 +1011,8 @@ func (s *PostgresStore) ListDLQ(ctx context.Context, tenantID, jobType string, l
 		SELECT id, tenant_id, type, payload, status, priority, retries, max_retries,
 			run_at, created_at, updated_at, progress,
 			webhook_url, webhook_secret, webhook_events, webhook_last_status, webhook_attempts,
-			error_history, dedup_key, dependencies, shard_key, cron_expr, expires_at, dead_letter_reason
+			error_history, dedup_key, dependencies, shard_key, cron_expr, expires_at, dead_letter_reason,
+			paused, backoff_algorithm, backoff_jitter
 		FROM dead_letter_jobs
 		WHERE tenant_id = COALESCE(NULLIF($1, ''), tenant_id)
 		AND type = COALESCE(NULLIF($2, ''), type)
@@ -1069,7 +1086,8 @@ func (s *PostgresStore) GetFromDLQ(ctx context.Context, jobID string) (*jobs.Job
 		SELECT id, tenant_id, type, payload, status, priority, retries, max_retries,
 			run_at, created_at, updated_at, progress,
 			webhook_url, webhook_secret, webhook_events, webhook_last_status, webhook_attempts,
-			error_history, dedup_key, dependencies, shard_key, cron_expr, expires_at, dead_letter_reason
+			error_history, dedup_key, dependencies, shard_key, cron_expr, expires_at, dead_letter_reason,
+			paused, backoff_algorithm, backoff_jitter
 		FROM dead_letter_jobs
 		WHERE id = $1
 	`
@@ -1113,6 +1131,7 @@ func (s *PostgresStore) scanDLQJobs(rows pgx.Rows) ([]*jobs.Job, error) {
 			&webhookURL, &webhookSecret, &webhookEvents, &webhookLastStatus, &webhookAttempts,
 			&errHistoryJSON,
 			&dedupKey, &depsJSON, &shardKey, &cronExp, &expiresAt, &deadLetterReason,
+			&j.Paused, &j.BackoffAlgorithm, &j.BackoffJitter,
 		)
 		if err != nil {
 			return nil, err

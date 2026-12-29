@@ -150,6 +150,10 @@ func (h *JobHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusBadRequest, apperr.CodeInvalidArgument, err.Error())
 		return
 	}
+	if req.ClientRef != "" || len(req.DependsOnRefs) > 0 {
+		h.writeError(w, http.StatusBadRequest, apperr.CodeInvalidArgument, "batch references require POST /jobs/batch")
+		return
+	}
 
 	ctxTenant := middleware.TenantIDFromContext(r.Context())
 	if middleware.IsClientTenant(ctxTenant) {
@@ -248,6 +252,8 @@ func (h *JobHandler) CreateJobBatch(w http.ResponseWriter, r *http.Request) {
 		Webhook          *jobs.WebhookConfig
 		DedupKey         string
 		Dependencies     []string
+		ClientRef        string
+		DependsOnRefs    []string
 		ShardKey         string
 		TTLSeconds       int
 	}
@@ -285,17 +291,19 @@ func (h *JobHandler) CreateJobBatch(w http.ResponseWriter, r *http.Request) {
 			Webhook          *jobs.WebhookConfig
 			DedupKey         string
 			Dependencies     []string
+			ClientRef        string
+			DependsOnRefs    []string
 			ShardKey         string
 			TTLSeconds       int
 		}{
-			Type: jr.Type, Payload: jr.Payload, Labels: jr.Labels, Priority: jr.Priority, MaxRetries: jr.MaxRetries, BackoffAlgorithm: jr.BackoffAlgorithm, BackoffJitter: jr.BackoffJitter, CronExpr: jr.CronExpr, RunAt: jr.RunAt, CorrelationID: jr.CorrelationID, Timeout: jr.Timeout, Version: jr.Version, TenantID: jr.TenantID, Webhook: webhookConfig, DedupKey: jr.DedupKey, Dependencies: jr.Dependencies, ShardKey: jr.ShardKey,
+			Type: jr.Type, Payload: jr.Payload, Labels: jr.Labels, Priority: jr.Priority, MaxRetries: jr.MaxRetries, BackoffAlgorithm: jr.BackoffAlgorithm, BackoffJitter: jr.BackoffJitter, CronExpr: jr.CronExpr, RunAt: jr.RunAt, CorrelationID: jr.CorrelationID, Timeout: jr.Timeout, Version: jr.Version, TenantID: jr.TenantID, Webhook: webhookConfig, DedupKey: jr.DedupKey, Dependencies: jr.Dependencies, ClientRef: jr.ClientRef, DependsOnRefs: jr.DependsOnRefs, ShardKey: jr.ShardKey, TTLSeconds: jr.TTLSeconds,
 		})
 	}
 
 	createdJobs, err := h.service.CreateJobBatch(r.Context(), batchReqs)
 	var deliveryErr *service.BatchEnqueueError
 	if err != nil && !errors.As(err, &deliveryErr) {
-		h.writeError(w, http.StatusInternalServerError, apperr.CodeInternal, "failed to create batch: "+err.Error())
+		h.writeAppError(w, err)
 		return
 	}
 

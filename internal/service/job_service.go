@@ -152,6 +152,8 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 	Webhook          *jobs.WebhookConfig
 	DedupKey         string
 	Dependencies     []string
+	ClientRef        string
+	DependsOnRefs    []string
 	ShardKey         string
 	TTLSeconds       int
 }) ([]*jobs.Job, error) {
@@ -169,14 +171,73 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 
 	var batch []*jobs.Job
 	now := time.Now().UTC()
+	ids := make([]string, len(requests))
+	tenants := make([]string, len(requests))
+	refIndex := make(map[string]int, len(requests))
+	for i, req := range requests {
+		ids[i] = uuid.New().String()
+		tenants[i] = req.TenantID
+		if middleware.IsClientTenant(ctxTenant) {
+			tenants[i] = ctxTenant
+		}
+		if req.ClientRef != "" {
+			if _, exists := refIndex[req.ClientRef]; exists {
+				return nil, apperr.NewInvalidArgument("duplicate client_ref in batch")
+			}
+			refIndex[req.ClientRef] = i
+		}
+	}
+	graph := make([][]int, len(requests))
+	for i, req := range requests {
+		for _, ref := range req.DependsOnRefs {
+			parent, ok := refIndex[ref]
+			if !ok {
+				return nil, apperr.NewInvalidArgument("unknown depends_on_refs value: " + ref)
+			}
+			if tenants[parent] != tenants[i] {
+				return nil, apperr.NewForbidden("dependency belongs to another tenant")
+			}
+			if requests[parent].CronExpr != "" {
+				return nil, apperr.NewInvalidArgument("cannot depend on a recurring template")
+			}
+			graph[i] = append(graph[i], parent)
+		}
+	}
+	visiting := make([]uint8, len(requests))
+	var visit func(int) bool
+	visit = func(i int) bool {
+		if visiting[i] == 1 {
+			return false
+		}
+		if visiting[i] == 2 {
+			return true
+		}
+		visiting[i] = 1
+		for _, parent := range graph[i] {
+			if !visit(parent) {
+				return false
+			}
+		}
+		visiting[i] = 2
+		return true
+	}
+	for i := range requests {
+		if !visit(i) {
+			return nil, apperr.NewInvalidArgument("batch dependency graph contains a cycle")
+		}
+	}
 	tenantCounts := make(map[string]int)
 	seenDedup := make(map[string]struct{})
 	deliverable := int64(0)
 
-	for _, req := range requests {
-		jobTenant := req.TenantID
-		if middleware.IsClientTenant(ctxTenant) {
-			jobTenant = ctxTenant
+	for i, req := range requests {
+		jobTenant := tenants[i]
+		if req.TTLSeconds < 0 || (req.CronExpr != "" && req.TTLSeconds > 0) {
+			return nil, apperr.NewInvalidArgument("invalid ttl_seconds for batch job")
+		}
+		dependencies := append([]string(nil), req.Dependencies...)
+		for _, parent := range graph[i] {
+			dependencies = append(dependencies, ids[parent])
 		}
 		if !s.isJobTypeAllowed(ctx, req.Type) {
 			return nil, apperr.NewInvalidArgument(fmt.Sprintf("unsupported job type %q", req.Type))
@@ -196,7 +257,7 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 			}
 		}
 		tenantCounts[jobTenant]++
-		if len(req.Dependencies) == 0 {
+		if len(dependencies) == 0 && req.CronExpr == "" {
 			deliverable++
 		}
 		if len(req.Dependencies) > 0 {
@@ -221,33 +282,59 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 
 		runAtTime := now
 		if req.RunAt != "" {
-			if parsed, err := time.Parse(time.RFC3339, req.RunAt); err == nil {
-				runAtTime = parsed
+			parsed, err := time.Parse(time.RFC3339, req.RunAt)
+			if err != nil || parsed.Before(now) {
+				return nil, apperr.NewInvalidArgument("invalid or past run_at timestamp")
 			}
+			runAtTime = parsed
+		}
+		status := jobs.StatusPending
+		if req.CronExpr != "" {
+			if len(dependencies) > 0 {
+				return nil, apperr.NewInvalidArgument("recurring batch job cannot have dependencies")
+			}
+			parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+			sched, err := parser.Parse(req.CronExpr)
+			if err != nil {
+				return nil, apperr.NewInvalidArgument("invalid cron_expr")
+			}
+			runAtTime = sched.Next(now)
+			status = jobs.StatusRecurring
 		}
 
 		j := &jobs.Job{
-			ID:            uuid.New().String(),
-			Type:          req.Type,
-			Payload:       req.Payload,
-			Status:        jobs.StatusPending,
-			Priority:      jobs.JobPriority(req.Priority),
-			MaxRetries:    maxR,
-			CorrelationID: req.CorrelationID,
-			Timeout:       req.Timeout,
-			Version:       req.Version,
-			TenantID:      jobTenant,
-			Webhook:       req.Webhook,
-			DedupKey:      req.DedupKey,
-			Dependencies:  req.Dependencies,
-			ShardKey:      req.ShardKey,
-			CronExpr:      req.CronExpr,
-			RunAt:         runAtTime,
-			CreatedAt:     now,
-			UpdatedAt:     now,
+			ID:               ids[i],
+			Type:             req.Type,
+			Payload:          req.Payload,
+			Status:           status,
+			Priority:         jobs.JobPriority(req.Priority),
+			MaxRetries:       maxR,
+			BackoffAlgorithm: jobs.BackoffAlgorithm(req.BackoffAlgorithm),
+			BackoffJitter:    jobs.BackoffJitter(req.BackoffJitter),
+			CorrelationID:    req.CorrelationID,
+			Timeout:          req.Timeout,
+			Version:          req.Version,
+			TenantID:         jobTenant,
+			Webhook:          req.Webhook,
+			DedupKey:         req.DedupKey,
+			Dependencies:     dependencies,
+			ShardKey:         req.ShardKey,
+			CronExpr:         req.CronExpr,
+			RunAt:            runAtTime,
+			CreatedAt:        now,
+			UpdatedAt:        now,
 		}
 		if j.Priority == "" {
 			j.Priority = jobs.PriorityMedium
+		}
+		if j.BackoffAlgorithm == "" {
+			j.BackoffAlgorithm = jobs.BackoffExponential
+		}
+		if j.BackoffJitter == "" {
+			j.BackoffJitter = jobs.JitterNone
+		}
+		if req.TTLSeconds > 0 {
+			j.ExpiresAt = now.Add(time.Duration(req.TTLSeconds) * time.Second)
 		}
 		if j.Timeout == 0 {
 			j.Timeout = 60
@@ -279,7 +366,7 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 	}
 	deliveryIDs := make(map[string]bool, len(batch))
 	for _, j := range batch {
-		if len(j.Dependencies) == 0 {
+		if len(j.Dependencies) == 0 && j.Status != jobs.StatusRecurring {
 			deliveryIDs[j.ID] = true
 		}
 	}
@@ -310,6 +397,9 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 }
 
 func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[string]interface{}, labels map[string]string, priority string, maxRetries int, backoffAlgorithm, backoffJitter, cronExpr string, runAtStr string, correlationID string, timeout int, version int, tenantID string, webhook *jobs.WebhookConfig, dedupKey string, dependencies []string, shardKey string, ttlSeconds int) (*jobs.Job, error) {
+	if ttlSeconds < 0 || (cronExpr != "" && ttlSeconds > 0) {
+		return nil, apperr.NewInvalidArgument("invalid ttl_seconds for job")
+	}
 	ctxTenant := middleware.TenantIDFromContext(ctx)
 	if middleware.IsClientTenant(ctxTenant) {
 		if tenantID != "" && tenantID != ctxTenant {
@@ -393,6 +483,9 @@ func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[
 	job.DedupKey = dedupKey
 	job.Dependencies = dependencies
 	job.ShardKey = shardKey
+	if ttlSeconds > 0 {
+		job.ExpiresAt = time.Now().UTC().Add(time.Duration(ttlSeconds) * time.Second)
+	}
 
 	if backoffAlgorithm != "" {
 		job.BackoffAlgorithm = jobs.BackoffAlgorithm(backoffAlgorithm)

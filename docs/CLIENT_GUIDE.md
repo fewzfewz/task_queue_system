@@ -86,6 +86,26 @@ curl -X POST http://localhost:8080/jobs/batch \
 
 The response contains `total`, `processed`, `successful` entries (`index` and `job`), and optional `failed` entries (`index`, `job_id` when saved, and `error`). HTTP 207 means queue delivery failed for some saved jobs. Inspect every entry; `processed` is the number of input jobs handled, not the number confirmed in the queue. Batches accept up to 100 jobs.
 
+To submit a dependency graph in one request, give each referenced member a unique
+`client_ref` and list its predecessors in `depends_on_refs`. For example, the
+second job waits for the first:
+
+```json
+{"jobs":[
+  {"type":"email","payload":{"to":"one@example.com"},"client_ref":"first"},
+  {"type":"email","payload":{"to":"two@example.com"},"depends_on_refs":["first"]}
+]}
+```
+
+The API resolves these references to job IDs, rejects missing references,
+cycles, and cross-tenant edges, and saves the graph as one batch. Existing job
+IDs may still be supplied in `dependencies`. Only root jobs enter the active
+queue immediately; dependent jobs become eligible after predecessors complete.
+Batch members also honor `run_at`, `cron_expr`, retry backoff settings, and
+`ttl_seconds`. A recurring template cannot be a graph predecessor or have
+dependencies. `ttl_seconds` is available for one-shot jobs; it cannot be set
+on a recurring template.
+
 ## Connect an external worker
 
 An operator registers the job type once with a worker URL reachable from the Go worker containers and a shared dispatch token:

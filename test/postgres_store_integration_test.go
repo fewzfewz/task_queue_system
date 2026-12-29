@@ -120,3 +120,45 @@ func TestPostgresDeliveryOutboxAtomicBatch(t *testing.T) {
 		t.Fatalf("failed batch left a delivery intent: %v, %v", ids, err)
 	}
 }
+
+func TestPostgresPersistsRuntimeOptions(t *testing.T) {
+	store, ctx := newPostgresStore(t)
+	defer store.Close()
+
+	first := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+	first.Paused = true
+	first.BackoffAlgorithm = jobs.BackoffLinear
+	first.BackoffJitter = jobs.JitterFull
+	if err := store.Save(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	second := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+	second.Paused = true
+	second.BackoffAlgorithm = jobs.BackoffFixed
+	second.BackoffJitter = jobs.JitterEqual
+	if err := store.SaveBatchWithDelivery(ctx, []*jobs.Job{second}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []*jobs.Job{first, second} {
+		got, err := store.GetByID(ctx, expected.ID)
+		if err != nil || got.Paused != expected.Paused || got.BackoffAlgorithm != expected.BackoffAlgorithm || got.BackoffJitter != expected.BackoffJitter {
+			t.Fatalf("runtime options missing after get: got=%+v err=%v", got, err)
+		}
+	}
+	list, err := store.ListJobs(ctx, "tenant-a", "", "test", 10, 0)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list runtime options: count=%d err=%v", len(list), err)
+	}
+	for _, got := range list {
+		if !got.Paused || got.BackoffAlgorithm == "" || got.BackoffJitter == "" {
+			t.Fatalf("runtime options missing after list: %+v", got)
+		}
+	}
+	if err := store.MoveToDLQ(ctx, first.ID, "test failure"); err != nil {
+		t.Fatal(err)
+	}
+	dead, err := store.GetFromDLQ(ctx, first.ID)
+	if err != nil || !dead.Paused || dead.BackoffAlgorithm != jobs.BackoffLinear || dead.BackoffJitter != jobs.JitterFull {
+		t.Fatalf("runtime options missing after DLQ move: dead=%+v err=%v", dead, err)
+	}
+}

@@ -51,6 +51,9 @@ type CreateJobRequest struct {
 	DedupKey string `json:"dedup_key,omitempty"`
 	// Dependencies is an optional list of job IDs that must complete before this job runs.
 	Dependencies []string `json:"dependencies,omitempty"`
+	// ClientRef names this job within a batch; DependsOnRefs links to batch members.
+	ClientRef     string   `json:"client_ref,omitempty"`
+	DependsOnRefs []string `json:"depends_on_refs,omitempty"`
 	// ShardKey is an optional key for distributing jobs across queue partitions.
 	ShardKey string `json:"shard_key,omitempty"`
 	// Webhook is optional.
@@ -67,6 +70,9 @@ func (r *CreateJobRequest) Validate() error {
 
 	if r.TTLSeconds < 0 {
 		return fmt.Errorf("ttl_seconds cannot be negative")
+	}
+	if r.CronExpr != "" && r.TTLSeconds > 0 {
+		return fmt.Errorf("ttl_seconds cannot be set on a recurring template")
 	}
 
 	if r.Payload == nil {

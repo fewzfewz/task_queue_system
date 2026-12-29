@@ -47,6 +47,14 @@ func TestCreateJobRequestValidate(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "recurring template cannot have job TTL",
+			req: CreateJobRequest{
+				Type: "test", Payload: map[string]interface{}{},
+				CronExpr: "*/5 * * * *", TTLSeconds: 30,
+			},
+			wantErr: true,
+		},
+		{
 			name: "valid image job",
 			req: CreateJobRequest{
 				Type:    "image",

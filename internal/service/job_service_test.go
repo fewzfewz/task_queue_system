@@ -660,6 +660,8 @@ func TestJobService_CreateJobBatch_TenantIsolation(t *testing.T) {
 		Webhook          *jobs.WebhookConfig
 		DedupKey         string
 		Dependencies     []string
+		ClientRef        string
+		DependsOnRefs    []string
 		ShardKey         string
 		TTLSeconds       int
 	}{
@@ -694,6 +696,8 @@ func TestJobService_CreateJobBatch_TenantIsolation(t *testing.T) {
 		Webhook          *jobs.WebhookConfig
 		DedupKey         string
 		Dependencies     []string
+		ClientRef        string
+		DependsOnRefs    []string
 		ShardKey         string
 		TTLSeconds       int
 	}{
@@ -755,5 +759,26 @@ func TestJobService_CreateJobBatch_TenantIsolation(t *testing.T) {
 	}
 	if _, err := svc.CreateJobBatch(ctxA, batchReqs); !errors.IsCode(err, errors.CodeInternal) {
 		t.Fatalf("expected rate infrastructure failure to reject batch, got %v", err)
+	}
+	q.isAllowedFunc = nil
+	q.enqueueFunc = nil
+	batchReqs[0].ClientRef = "root"
+	batchReqs[1].ClientRef = "child"
+	batchReqs[1].DependsOnRefs = []string{"root"}
+	created, err := svc.CreateJobBatch(ctxA, batchReqs)
+	if err != nil || len(created) != 2 {
+		t.Fatalf("expected graph batch to be created, jobs=%d err=%v", len(created), err)
+	}
+	if len(created[1].Dependencies) != 1 || created[1].Dependencies[0] != created[0].ID {
+		t.Fatalf("batch dependency was not resolved: %v", created[1].Dependencies)
+	}
+	batchReqs[0].DependsOnRefs = []string{"child"}
+	if _, err := svc.CreateJobBatch(ctxA, batchReqs); !errors.IsCode(err, errors.CodeInvalidArgument) {
+		t.Fatalf("expected cyclic graph to be rejected, got %v", err)
+	}
+	batchReqs[0].DependsOnRefs = nil
+	batchReqs[1].DependsOnRefs = []string{"missing"}
+	if _, err := svc.CreateJobBatch(ctxA, batchReqs); !errors.IsCode(err, errors.CodeInvalidArgument) {
+		t.Fatalf("expected unknown batch reference to be rejected, got %v", err)
 	}
 }
