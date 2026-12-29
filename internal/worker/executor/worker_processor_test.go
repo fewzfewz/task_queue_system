@@ -192,6 +192,24 @@ func TestProcessOnce_Success(t *testing.T) {
 	}
 }
 
+func TestProcessBatchBusyHookCountsWorkerOnce(t *testing.T) {
+	wp, store, _ := setupProcessor(t, func(context.Context, *jobs.Job) (interface{}, error) {
+		return "ok", nil
+	})
+	job := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, zeroTime, "", 60, 1, "tenant-a")
+	if err := store.Save(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	busy, idle := 0, 0
+	wp.SetHooks(func() { busy++ }, func() { idle++ })
+	if err := wp.ProcessBatch(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if busy != 1 || idle != 1 {
+		t.Fatalf("worker busy hooks called %d/%d times; expected once each", busy, idle)
+	}
+}
+
 func TestProcessedMarkerDoesNotHideUnfinishedJob(t *testing.T) {
 	ctx := context.Background()
 	executions := 0

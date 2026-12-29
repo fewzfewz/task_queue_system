@@ -180,14 +180,8 @@ func (wp *WorkerProcessor) executeSingle(ctx context.Context, p plugin.JobPlugin
 
 	// ── Metrics: Busy ────────────────────────────────────────────────────────
 	metrics.WorkerUtilization.Inc()
-	if wp.onBusy != nil {
-		wp.onBusy()
-	}
 	defer func() {
 		metrics.WorkerUtilization.Dec()
-		if wp.onIdle != nil {
-			wp.onIdle()
-		}
 	}()
 
 	// Detach context cancellation for the rest of the job lifecycle.
