@@ -140,9 +140,13 @@ func (wp *WorkerProcessor) executeSingle(ctx context.Context, p plugin.JobPlugin
 	// 1. Fast Redis Check
 	isDone, _ := wp.service.IsProcessed(ctx, job.ID)
 	if isDone {
-		log.Info("skipping duplicate execution; job already marked as processed in Redis")
-		_ = wp.service.Ack(ctx, job.ID)
-		return
+		stored, err := wp.service.GetJobStatus(ctx, job.ID)
+		if err == nil && stored != nil && (stored.Status == jobs.StatusCompleted || stored.Status == jobs.StatusFailed || stored.Status == jobs.StatusCancelled) {
+			log.Info("skipping duplicate execution; processed marker and terminal store state agree")
+			_ = wp.service.Ack(ctx, job.ID)
+			return
+		}
+		log.Warn("processed marker has no terminal store state; retrying job", "store_error", err)
 	}
 
 	// 2. Operator Panic Button Check (Queue Paused)
@@ -249,13 +253,20 @@ func (wp *WorkerProcessor) executeSingle(ctx context.Context, p plugin.JobPlugin
 		// ── Handle Success ────────────────────────────────────────────────────────
 		log.Info("job succeeded", "status", jobs.StatusCompleted, "execution_time_ms", time.Since(start).Milliseconds())
 
-		// Mark as processed in Redis for idempotency
-		_ = wp.service.MarkProcessed(execCtx, job.ID)
-
-		// Persist result, progress, and status
+		// Persist the terminal state before setting the Redis processed marker.
+		// A hard crash between these operations must leave the job eligible for
+		// re-execution, rather than silently acknowledging unfinished work.
 		_ = wp.service.UpdateJobProgress(execCtx, job.ID, 100)
-		_ = wp.service.UpdateJobResult(execCtx, job.ID, jobs.StatusCompleted, wp.name, result)
-		_ = wp.service.Ack(execCtx, job.ID)
+		if err := wp.service.UpdateJobResult(execCtx, job.ID, jobs.StatusCompleted, wp.name, result); err != nil {
+			log.Error("failed to persist completed job; leaving it in flight for recovery", "error", err)
+			return
+		}
+		if err := wp.service.MarkProcessed(execCtx, job.ID); err != nil {
+			log.Warn("failed to set processed marker; terminal store state remains authoritative", "error", err)
+		}
+		if err := wp.service.Ack(execCtx, job.ID); err != nil {
+			log.Error("failed to ack completed job; terminal store state will suppress replay", "error", err)
+		}
 
 		// ── Metrics: Success ─────────────────────────────────────────────────────
 		metrics.JobTotal.WithLabelValues(job.Type, job.TenantID, "completed").Inc()
@@ -466,15 +477,22 @@ func (wp *WorkerProcessor) executeBatchPlugin(ctx context.Context, bp plugin.Bat
 			wp.permanentlyFail(execCtx, job, errorsList[i], wp.logger)
 		} else {
 			// Success
-			_ = wp.service.MarkProcessed(execCtx, job.ID)
 			_ = wp.service.UpdateJobProgress(execCtx, job.ID, 100)
 
 			var res interface{}
 			if i < len(results) {
 				res = results[i]
 			}
-			_ = wp.service.UpdateJobResult(execCtx, job.ID, jobs.StatusCompleted, wp.name, res)
-			_ = wp.service.Ack(execCtx, job.ID)
+			if err := wp.service.UpdateJobResult(execCtx, job.ID, jobs.StatusCompleted, wp.name, res); err != nil {
+				wp.logger.Error("failed to persist completed batch job; leaving it in flight for recovery", "job_id", job.ID, "error", err)
+				continue
+			}
+			if err := wp.service.MarkProcessed(execCtx, job.ID); err != nil {
+				wp.logger.Warn("failed to set processed marker for batch job", "job_id", job.ID, "error", err)
+			}
+			if err := wp.service.Ack(execCtx, job.ID); err != nil {
+				wp.logger.Error("failed to ack completed batch job", "job_id", job.ID, "error", err)
+			}
 		}
 	}
 }

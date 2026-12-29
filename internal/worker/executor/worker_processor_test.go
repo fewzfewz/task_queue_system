@@ -192,6 +192,40 @@ func TestProcessOnce_Success(t *testing.T) {
 	}
 }
 
+func TestProcessedMarkerDoesNotHideUnfinishedJob(t *testing.T) {
+	ctx := context.Background()
+	executions := 0
+	wp, store, q := setupProcessor(t, func(context.Context, *jobs.Job) (interface{}, error) {
+		executions++
+		return "complete", nil
+	})
+	job := jobs.NewJob("test", nil, nil, jobs.PriorityMedium, 3, zeroTime, "", 60, 1, "tenant-a")
+	if err := store.Save(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	q.isProcessedFunc = func(context.Context, string) (bool, error) { return true, nil }
+	q.markProcessedFunc = func(ctx context.Context, id string) error {
+		stored, err := store.GetByID(ctx, id)
+		if err != nil || stored.Status != jobs.StatusCompleted {
+			t.Fatalf("processed marker written before terminal result: status=%v err=%v", stored, err)
+		}
+		return nil
+	}
+	q.ackFunc = func(ctx context.Context, id string) error {
+		stored, err := store.GetByID(ctx, id)
+		if err != nil || stored.Status != jobs.StatusCompleted {
+			t.Fatalf("job acknowledged before terminal result: status=%v err=%v", stored, err)
+		}
+		return nil
+	}
+	if err := wp.ProcessBatch(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if executions != 1 {
+		t.Fatalf("unfinished job with stale marker executed %d times, want 1", executions)
+	}
+}
+
 func TestProcessOnce_RetryThenSuccess(t *testing.T) {
 	attempt := 0
 	var mockQ *mockQ

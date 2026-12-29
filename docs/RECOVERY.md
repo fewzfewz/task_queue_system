@@ -92,6 +92,14 @@ than once.
 
 ## Verify and rehearse a restore
 
+For a repeatable local PostgreSQL plus Redis restore exercise, run
+`scripts/recovery/local-drill.sh`. It starts isolated source containers on
+random loopback ports, applies migrations, writes a canary job and delivery
+intent, takes a quiesced backup, stops the source containers, and restores
+into new isolated containers. It prints an evidence directory containing the
+backup and restore report. This checks the local backup/restore path; it does
+not measure managed-service failover, production RPO, or production RTO.
+
 Run verification after every backup and a restore drill on a schedule. The
 drill needs Docker access and the `redis:7-alpine` image; PostgreSQL sets also
 need `postgres:16-alpine`. It never publishes a port or contacts the source

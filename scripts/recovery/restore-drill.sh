@@ -79,6 +79,27 @@ if [ "$quiesced" = 1 ]; then
     exit 1
   }
 fi
+if [ -n "${RESTORE_ASSERT_JOB_ID:-}" ]; then
+  [[ "$RESTORE_ASSERT_JOB_ID" =~ ^[a-zA-Z0-9_-]+$ ]] || {
+    echo "RESTORE_ASSERT_JOB_ID contains unsupported characters" >&2
+    exit 2
+  }
+  test "$(redis_cmd HEXISTS task_queue:store:jobs "$RESTORE_ASSERT_JOB_ID")" = 1 || {
+    echo "restored Redis canary job is missing" >&2
+    exit 1
+  }
+  if [ "$store_backend" != redis ]; then
+    test "$(pg_cmd "SELECT COUNT(*) FROM jobs WHERE id='$RESTORE_ASSERT_JOB_ID'")" = 1 || {
+      echo "restored PostgreSQL canary job is missing" >&2
+      exit 1
+    }
+    test "$(pg_cmd "SELECT COUNT(*) FROM job_delivery_outbox WHERE job_id='$RESTORE_ASSERT_JOB_ID'")" = 1 || {
+      echo "restored PostgreSQL canary delivery intent is missing" >&2
+      exit 1
+    }
+  fi
+  echo "restore_canary=passed"
+fi
 
 echo "backup_set=$backup_dir"
 echo "restored_at_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
