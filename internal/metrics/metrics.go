@@ -11,19 +11,19 @@ var (
 		Name:    "task_queue_job_latency_seconds",
 		Help:    "Execution time of jobs in seconds.",
 		Buckets: prometheus.DefBuckets,
-	}, []string{"job_type", "tenant_id"})
+	}, []string{"job_type"})
 
 	// JobTotal tracks the total number of jobs processed.
 	JobTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "task_queue_jobs_total",
 		Help: "Total number of jobs processed.",
-	}, []string{"job_type", "tenant_id", "status"})
+	}, []string{"job_type", "status"})
 
 	// QueueLength tracks the current number of pending jobs.
 	QueueLength = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "task_queue_length",
 		Help: "Current number of pending jobs in the queue.",
-	}, []string{"queue", "tenant_id"})
+	}, []string{"queue"})
 
 	// WorkerBusyRatio tracks the ratio of busy workers to total workers.
 	WorkerBusyRatio = promauto.NewGauge(prometheus.GaugeOpts{
@@ -47,7 +47,7 @@ var (
 	JobSLACompliance = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "task_queue_job_sla_compliance_total",
 		Help: "Total number of jobs segmented by SLA compliance status (true/false).",
-	}, []string{"job_type", "tenant_id", "compliant"})
+	}, []string{"job_type", "compliant"})
 
 	// CircuitBreakerOpen tracks open circuit breakers per plugin type.
 	CircuitBreakerOpen = promauto.NewGaugeVec(prometheus.GaugeOpts{
@@ -59,13 +59,13 @@ var (
 	WebhookDeliveryTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "task_queue_webhook_delivery_total",
 		Help: "Total number of webhook delivery attempts (success + failure).",
-	}, []string{"tenant_id", "result"})
+	}, []string{"result"})
 
 	// WebhookDeliveryFailuresTotal tracks failed webhook delivery attempts.
 	WebhookDeliveryFailuresTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "task_queue_webhook_delivery_failures_total",
 		Help: "Total number of failed webhook delivery attempts.",
-	}, []string{"tenant_id", "reason"})
+	}, []string{"reason"})
 
 	// APIRequestTotal tracks the total number of API requests for autoscaling.
 	APIRequestTotal = promauto.NewCounter(prometheus.CounterOpts{

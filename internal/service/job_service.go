@@ -104,7 +104,37 @@ func (s *JobService) deliveryOutbox() (models.DeliveryOutbox, error) {
 	return outbox, nil
 }
 
-// CreateJob validates a new request, saves it to the DB, and enqueues it.
+func (s *JobService) checkRateLimit(ctx context.Context, tenantID string, count int) error {
+	if count == 0 {
+		return nil
+	}
+	if limiter, ok := s.queue.(interface {
+		AllowN(context.Context, string, int) (bool, error)
+	}); ok {
+		allowed, err := limiter.AllowN(ctx, tenantID, count)
+		if err != nil {
+			return apperr.NewInternal("failed to check tenant rate limit", err)
+		}
+		if !allowed {
+			s.publishRateLimitSSE(tenantID)
+			return apperr.NewTooManyRequests("tenant rate limit exceeded")
+		}
+		return nil
+	}
+	for i := 0; i < count; i++ {
+		allowed, err := s.queue.IsAllowed(ctx, tenantID)
+		if err != nil {
+			return apperr.NewInternal("failed to check tenant rate limit", err)
+		}
+		if !allowed {
+			s.publishRateLimitSSE(tenantID)
+			return apperr.NewTooManyRequests("tenant rate limit exceeded")
+		}
+	}
+	return nil
+}
+
+// CreateJobBatch validates all members before saving them with delivery intents.
 func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 	Type             string
 	Payload          map[string]interface{}
@@ -139,15 +169,42 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 
 	var batch []*jobs.Job
 	now := time.Now().UTC()
+	tenantCounts := make(map[string]int)
+	seenDedup := make(map[string]struct{})
+	deliverable := int64(0)
 
 	for _, req := range requests {
 		jobTenant := req.TenantID
 		if middleware.IsClientTenant(ctxTenant) {
 			jobTenant = ctxTenant
 		}
+		if !s.isJobTypeAllowed(ctx, req.Type) {
+			return nil, apperr.NewInvalidArgument(fmt.Sprintf("unsupported job type %q", req.Type))
+		}
+		if req.DedupKey != "" {
+			key := jobTenant + "\x00" + req.DedupKey
+			if _, ok := seenDedup[key]; ok {
+				return nil, apperr.NewConflict("duplicate dedup_key in batch")
+			}
+			seenDedup[key] = struct{}{}
+			taken, err := s.store.IsDedupKeyTaken(ctx, req.DedupKey, jobTenant)
+			if err != nil {
+				return nil, apperr.NewInternal("failed to check dedup key", err)
+			}
+			if taken {
+				return nil, apperr.NewConflict("job with this dedup_key already exists")
+			}
+		}
+		tenantCounts[jobTenant]++
+		if len(req.Dependencies) == 0 {
+			deliverable++
+		}
 		if len(req.Dependencies) > 0 {
 			deps, err := s.store.GetByIDs(ctx, req.Dependencies)
-			if err != nil || len(deps) != len(req.Dependencies) {
+			if err != nil {
+				return nil, apperr.NewInternal("failed to validate dependencies", err)
+			}
+			if len(deps) != len(req.Dependencies) {
 				return nil, apperr.NewInvalidArgument("one or more dependency job IDs not found")
 			}
 			for _, dep := range deps {
@@ -200,6 +257,20 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 		}
 
 		batch = append(batch, j)
+	}
+	if s.maxQueueSize > 0 {
+		count, err := s.queue.Size(ctx)
+		if err != nil {
+			return nil, apperr.NewInternal("failed to check queue capacity", err)
+		}
+		if count+deliverable > s.maxQueueSize {
+			return nil, apperr.NewQueueFull()
+		}
+	}
+	for tenantID, count := range tenantCounts {
+		if err := s.checkRateLimit(ctx, tenantID, count); err != nil {
+			return nil, err
+		}
 	}
 
 	outbox, err := s.deliveryOutbox()
@@ -258,7 +329,7 @@ func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[
 	if dedupKey != "" {
 		taken, err := s.store.IsDedupKeyTaken(ctx, dedupKey, tenantID)
 		if err != nil {
-			s.logger.Warn("dedup check failed; allowing as fallback", "dedup_key", dedupKey, "error", err)
+			return nil, apperr.NewInternal("failed to check dedup key", err)
 		} else if taken {
 			return nil, apperr.NewConflict("job with this dedup_key already exists")
 		}
@@ -287,12 +358,8 @@ func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[
 	}
 
 	// ── Multi-tenancy Rate Limit ──────────────────────────────────────────────
-	allowed, err := s.queue.IsAllowed(ctx, tenantID)
-	if err != nil {
-		s.logger.Warn("rate limit check failed; allowing as fallback", "tenant_id", tenantID, "error", err)
-	} else if !allowed {
-		s.publishRateLimitSSE(tenantID)
-		return nil, apperr.NewTooManyRequests("tenant rate limit exceeded")
+	if err := s.checkRateLimit(ctx, tenantID, 1); err != nil {
+		return nil, err
 	}
 
 	var runAt time.Time
@@ -309,7 +376,10 @@ func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[
 
 	if s.maxQueueSize > 0 {
 		count, err := s.queue.Size(ctx)
-		if err == nil && count >= s.maxQueueSize {
+		if err != nil {
+			return nil, apperr.NewInternal("failed to check queue capacity", err)
+		}
+		if count >= s.maxQueueSize {
 			return nil, apperr.NewQueueFull()
 		}
 	}

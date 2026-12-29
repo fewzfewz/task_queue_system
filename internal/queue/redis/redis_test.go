@@ -338,6 +338,24 @@ func TestIsAllowed_RateLimited(t *testing.T) {
 	_ = rdb
 }
 
+func TestAllowNReservesWholeBatch(t *testing.T) {
+	mr, q, rdb, ctx := newTestQueue(t)
+	defer mr.Close()
+	q.rateLimit = 3
+	if allowed, err := q.AllowN(ctx, "tenant-batch", 2); err != nil || !allowed {
+		t.Fatalf("first batch should fit: allowed=%v err=%v", allowed, err)
+	}
+	if allowed, err := q.AllowN(ctx, "tenant-batch", 2); err != nil || allowed {
+		t.Fatalf("second batch should be rejected atomically: allowed=%v err=%v", allowed, err)
+	}
+	if allowed, err := q.IsAllowed(ctx, "tenant-batch"); err != nil || !allowed {
+		t.Fatalf("rejected batch must not consume quota: allowed=%v err=%v", allowed, err)
+	}
+	if ttl := rdb.TTL(ctx, "task_queue:tenant:tenant-batch:rate").Val(); ttl <= 0 {
+		t.Fatalf("rate key should expire: ttl=%v", ttl)
+	}
+}
+
 func TestIsProcessed_MarkProcessed(t *testing.T) {
 	mr, q, rdb, ctx := newTestQueue(t)
 	defer mr.Close()

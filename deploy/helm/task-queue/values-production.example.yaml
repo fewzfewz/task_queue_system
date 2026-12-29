@@ -19,6 +19,8 @@ env:
   STORE_BACKEND: postgres
   ARCHIVE_AGE_DAYS: "7"
   RETENTION_DAYS: "30"
+  TENANT_RATE_LIMIT: "2000"
+  PUBLIC_REGISTRATION_ENABLED: "false"
   TRUSTED_PROXY_CIDRS: "192.0.2.0/24"
 networkPolicy:
   externalRedisCIDRs: ["192.0.2.0/24"]

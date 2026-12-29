@@ -725,4 +725,35 @@ func TestJobService_CreateJobBatch_TenantIsolation(t *testing.T) {
 	if _, failed := deliveryErr.Failed[0]; !failed {
 		t.Fatalf("expected first batch job to be marked unconfirmed: %v", deliveryErr.Failed)
 	}
+
+	// Batch admission must enforce the same controls as a single submission.
+	batchReqs[1].Type = "unregistered"
+	if _, err := svc.CreateJobBatch(ctxA, batchReqs); !errors.IsCode(err, errors.CodeInvalidArgument) {
+		t.Fatalf("expected unsupported batch job type to be rejected, got %v", err)
+	}
+	batchReqs[1].Type = "email"
+
+	svc.maxQueueSize = 1
+	if _, err := svc.CreateJobBatch(ctxA, batchReqs); !errors.IsCode(err, errors.CodeQueueFull) {
+		t.Fatalf("expected batch to exceed queue capacity, got %v", err)
+	}
+	svc.maxQueueSize = 1000
+
+	allowedCalls := 0
+	q.isAllowedFunc = func(_ context.Context, _ string) (bool, error) {
+		allowedCalls++
+		return allowedCalls == 1, nil
+	}
+	if _, err := svc.CreateJobBatch(ctxA, batchReqs); !errors.IsCode(err, errors.CodeTooManyRequests) {
+		t.Fatalf("expected batch to exceed tenant rate limit, got %v", err)
+	}
+	if allowedCalls != 2 {
+		t.Fatalf("expected rate check for both batch members, got %d", allowedCalls)
+	}
+	q.isAllowedFunc = func(_ context.Context, _ string) (bool, error) {
+		return false, fmt.Errorf("redis down")
+	}
+	if _, err := svc.CreateJobBatch(ctxA, batchReqs); !errors.IsCode(err, errors.CodeInternal) {
+		t.Fatalf("expected rate infrastructure failure to reject batch, got %v", err)
+	}
 }

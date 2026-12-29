@@ -148,9 +148,11 @@ func (p *Pool) metricsLoop(ctx context.Context) {
 				// Clear old values to avoid stale metrics
 				metrics.QueueLength.Reset()
 				for qType, tenants := range lengths {
-					for tenantID, count := range tenants {
-						metrics.QueueLength.WithLabelValues(qType, tenantID).Set(float64(count))
+					var total int64
+					for _, count := range tenants {
+						total += count
 					}
+					metrics.QueueLength.WithLabelValues(qType).Set(float64(total))
 				}
 			}
 		}

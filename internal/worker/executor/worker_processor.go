@@ -269,15 +269,15 @@ func (wp *WorkerProcessor) executeSingle(ctx context.Context, p plugin.JobPlugin
 		}
 
 		// ── Metrics: Success ─────────────────────────────────────────────────────
-		metrics.JobTotal.WithLabelValues(job.Type, job.TenantID, "completed").Inc()
-		metrics.JobLatency.WithLabelValues(job.Type, job.TenantID).Observe(elapsed.Seconds())
+		metrics.JobTotal.WithLabelValues(job.Type, "completed").Inc()
+		metrics.JobLatency.WithLabelValues(job.Type).Observe(elapsed.Seconds())
 
 		// SLA Tracking
 		compliant := "false"
 		if elapsed < wp.slaTarget {
 			compliant = "true"
 		}
-		metrics.JobSLACompliance.WithLabelValues(job.Type, job.TenantID, compliant).Inc()
+		metrics.JobSLACompliance.WithLabelValues(job.Type, compliant).Inc()
 
 		return
 	}
@@ -298,26 +298,26 @@ func (wp *WorkerProcessor) executeSingle(ctx context.Context, p plugin.JobPlugin
 		_ = wp.service.UpdateJobStatus(execCtx, job.ID, jobs.StatusPending, wp.name)
 		// Requeue with backoff but do not increment job.Retries
 		wp.deferJob(ctx, execCtx, job, log)
-		metrics.JobTotal.WithLabelValues(job.Type, job.TenantID, "retry").Inc()
+		metrics.JobTotal.WithLabelValues(job.Type, "retry").Inc()
 	} else if job.Retries < job.MaxRetries {
 		_ = wp.service.UpdateJobStatus(execCtx, job.ID, jobs.StatusPending, wp.name)
 		wp.retry(ctx, execCtx, job, log)
 		// Metrics: Retry counts as a partial failure but not a terminal one for this metric
-		metrics.JobTotal.WithLabelValues(job.Type, job.TenantID, "retry").Inc()
+		metrics.JobTotal.WithLabelValues(job.Type, "retry").Inc()
 	} else {
 		_ = wp.service.UpdateJobResult(execCtx, job.ID, jobs.StatusFailed, wp.name, execErr.Error())
 		wp.permanentlyFail(execCtx, job, execErr, log)
-		metrics.JobTotal.WithLabelValues(job.Type, job.TenantID, "failed").Inc()
+		metrics.JobTotal.WithLabelValues(job.Type, "failed").Inc()
 	}
 
-	metrics.JobLatency.WithLabelValues(job.Type, job.TenantID).Observe(elapsed.Seconds())
+	metrics.JobLatency.WithLabelValues(job.Type).Observe(elapsed.Seconds())
 
 	// SLA Tracking: Even failed jobs contribute to SLA statistics
 	compliant := "false"
 	if elapsed < wp.slaTarget {
 		compliant = "true"
 	}
-	metrics.JobSLACompliance.WithLabelValues(job.Type, job.TenantID, compliant).Inc()
+	metrics.JobSLACompliance.WithLabelValues(job.Type, compliant).Inc()
 
 	return
 }

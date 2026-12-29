@@ -89,6 +89,20 @@ var enqueueScript = redis.NewScript(`
     return 1
 `)
 
+var tenantRateScript = redis.NewScript(`
+    local current = tonumber(redis.call('GET', KEYS[1]) or '0')
+    local amount = tonumber(ARGV[1])
+    if current + amount > tonumber(ARGV[2]) then
+        return 0
+    end
+    redis.call('INCRBY', KEYS[1], amount)
+    if current == 0 then
+        redis.call('EXPIRE', KEYS[1], 1)
+        redis.call('SADD', KEYS[2], ARGV[3])
+    end
+    return 1
+`)
+
 // reclaimTimedOutJobsScript moves expired in-flight jobs back to priority lists.
 var reclaimTimedOutJobsScript = redis.NewScript(`
 	local inFlightKey = KEYS[1]
@@ -854,6 +868,14 @@ func (q *RedisQueue) CleanupProcessedIDs(ctx context.Context) (int64, error) {
 
 // IsAllowed implements per-tenant rate limiting using a Redis-backed fixed window.
 func (q *RedisQueue) IsAllowed(ctx context.Context, tenantID string) (bool, error) {
+	return q.AllowN(ctx, tenantID, 1)
+}
+
+// AllowN atomically reserves a whole batch against the tenant's fixed window.
+func (q *RedisQueue) AllowN(ctx context.Context, tenantID string, count int) (bool, error) {
+	if count <= 0 {
+		return true, nil
+	}
 	if q.rateLimit == 0 {
 		return true, nil // unlimited
 	}
@@ -863,19 +885,11 @@ func (q *RedisQueue) IsAllowed(ctx context.Context, tenantID string) (bool, erro
 	}
 
 	key := "task_queue:tenant:" + tenantID + ":rate"
-	limit := q.rateLimit
-
-	val, err := q.client.Incr(ctx, key).Result()
+	val, err := tenantRateScript.Run(ctx, q.client, []string{key, tenantSetKey}, count, q.rateLimit, tenantID).Int()
 	if err != nil {
 		return false, err
 	}
-
-	if val == 1 {
-		q.client.Expire(ctx, key, time.Second)
-		q.client.SAdd(ctx, tenantSetKey, tenantID)
-	}
-
-	return val <= limit, nil
+	return val == 1, nil
 }
 
 // RateLimitStatus reports the current per-tenant usage against the configured

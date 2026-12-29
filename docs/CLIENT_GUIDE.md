@@ -2,6 +2,12 @@
 
 TaskQueue accepts jobs over HTTP and runs them asynchronously. Each client uses a tenant API key in the `X-API-Key` header. Keep that key on the server side; the operator provisions it through the account or admin interface.
 
+The production Helm profile disables public `POST /api/v1/register`. An
+operator creates a tenant through authenticated `POST /api/v1/clients` with
+`{"tenant_id":"tenant-a"}`, then issues scoped service keys below. Public
+registration can be enabled explicitly for deployments with a separate
+onboarding and abuse-control process.
+
 ## Scoped service keys
 
 For PostgreSQL and dual-store deployments, an admin can issue multiple expiring

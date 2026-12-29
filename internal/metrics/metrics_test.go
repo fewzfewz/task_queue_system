@@ -54,7 +54,7 @@ func TestMetricsAreRegistered(t *testing.T) {
 }
 
 func TestMetricsCanBeIncremented(t *testing.T) {
-	JobTotal.WithLabelValues("email", "tenant-a", "completed").Inc()
+	JobTotal.WithLabelValues("email", "completed").Inc()
 	count := testutil.CollectAndCount(JobTotal)
 	if count < 1 {
 		t.Fatal("expected at least 1 metric family for JobTotal")
@@ -68,16 +68,16 @@ func TestMetricsCanBeIncremented(t *testing.T) {
 }
 
 func TestMetricsLabelCombinations(t *testing.T) {
-	JobLatency.WithLabelValues("email", "tenant-a").Observe(1.5)
-	JobSLACompliance.WithLabelValues("email", "tenant-a", "true").Inc()
-	WebhookDeliveryTotal.WithLabelValues("tenant-a", "success").Inc()
-	WebhookDeliveryFailuresTotal.WithLabelValues("tenant-a", "timeout").Inc()
-	QueueLength.WithLabelValues("email", "tenant-a").Set(10)
+	JobLatency.WithLabelValues("email").Observe(1.5)
+	JobSLACompliance.WithLabelValues("email", "true").Inc()
+	WebhookDeliveryTotal.WithLabelValues("success").Inc()
+	WebhookDeliveryFailuresTotal.WithLabelValues("timeout").Inc()
+	QueueLength.WithLabelValues("email").Set(10)
 
 	expected := strings.NewReader(`
 # HELP task_queue_job_sla_compliance_total Total number of jobs segmented by SLA compliance status (true/false).
 # TYPE task_queue_job_sla_compliance_total counter
-task_queue_job_sla_compliance_total{compliant="true",job_type="email",tenant_id="tenant-a"} 1
+task_queue_job_sla_compliance_total{compliant="true",job_type="email"} 1
 `)
 	if err := testutil.CollectAndCompare(JobSLACompliance, expected); err != nil {
 		t.Fatalf("CollectAndCompare failed: %v", err)

@@ -18,6 +18,12 @@ production cluster meets them.
 
 ## Acceptance and operating rules
 
+The Helm production profile disables public tenant registration and sets a
+positive per-tenant submission rate limit. Adjust the example 2,000 requests
+per second limit for each tenant after capacity qualification. Prometheus
+metrics aggregate across tenants to keep label cardinality bounded; use the
+authenticated tenant API for tenant-specific status and counts.
+
 1. Return success only after the authoritative job record and delivery intent
    are committed. A queue enqueue that cannot be confirmed must retain the
    delivery intent and return the saved ID with `ENQUEUE_UNCONFIRMED`.

@@ -49,6 +49,7 @@ Redis is the queue broker and also stores queue state, worker heartbeats, proces
 - `GET /api/v1/circuit-breakers` — worker circuit-breaker status (proxied)
 - `POST /api/v1/circuit-breakers/reset/{type}` — reset a circuit breaker
 - `POST /api/v1/register` — register a tenant and receive a one-time API key
+- `POST /api/v1/clients` — operator-only tenant registration when public signup is disabled
 - `GET /api/v1/client/me` — return the authenticated client's tenant ID
 - `GET /api/v1/clients` — list registered tenants (operator)
 - `GET /api/v1/operator/external-workers/health` — external worker probes and recent dispatch failure rates (operator)
@@ -115,6 +116,7 @@ Redis is the queue broker and also stores queue state, worker heartbeats, proces
 | `SESSION_TTL_SECONDS` | `28800` | Operator UI session lifetime (seconds) |
 | `LOGIN_RATE_LIMIT` | `5` | Login attempts per IP per minute |
 | `REGISTER_RATE_LIMIT` | `10` | Client registration attempts per IP per minute |
+| `PUBLIC_REGISTRATION_ENABLED` | `true` | Allow unauthenticated tenant registration; the production Helm profile sets this to false |
 | `TRUSTED_PROXY_CIDRS` | empty | Comma-separated trusted ingress proxy ranges whose forwarded client addresses may be used for limits |
 | `RETENTION_DAYS` | `30` | PostgreSQL archive and DLQ deletion age |
 | `WORKER_ADDR` | `localhost:8081` | Worker address for the circuit-breaker proxy |

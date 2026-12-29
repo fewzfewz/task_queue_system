@@ -67,6 +67,31 @@ func TestNewRouter_RegistersRoutes(t *testing.T) {
 	}
 }
 
+func TestOperatorCanRegisterWhenPublicRegistrationIsDisabled(t *testing.T) {
+	cfg := testConfig()
+	cfg.PublicRegistrationEnabled = false
+	router := NewRouter(queue.NewMockQueue(), models.NewInMemoryStore(), slog.Default(), cfg, nil, nil)
+	request := func(path, key string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"tenant_id":"tenant-a"}`))
+		req.Header.Set("Content-Type", "application/json")
+		if key != "" {
+			req.Header.Set("X-API-Key", key)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := request("/api/v1/register", ""); rec.Code == http.StatusOK || rec.Code == http.StatusCreated {
+		t.Fatalf("public registration remained enabled: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := request("/api/v1/clients", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("operator registration allowed without auth: %d", rec.Code)
+	}
+	if rec := request("/api/v1/clients", cfg.ApiKey); rec.Code != http.StatusCreated {
+		t.Fatalf("operator registration failed: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestOperatorExternalHealthEndpointRedactsDispatchSettings(t *testing.T) {
 	mr := miniredis.RunT(t)
 	defer mr.Close()

@@ -2,6 +2,12 @@
 {{- fail "replicas.redis must be 1: multiple standalone Redis pods behind one Service would split queue state; use redis.enabled=false with managed Redis or Sentinel for HA" -}}
 {{- end -}}
 {{- if .Values.production.enabled -}}
+  {{- if eq (toString .Values.env.PUBLIC_REGISTRATION_ENABLED) "true" -}}
+    {{- fail "production profile requires operator-controlled tenant registration" -}}
+  {{- end -}}
+  {{- if lt (int .Values.env.TENANT_RATE_LIMIT) 1 -}}
+    {{- fail "production profile requires a positive per-tenant admission rate limit" -}}
+  {{- end -}}
   {{- if or (not .Values.ingress.enabled) (not .Values.tls.enabled) -}}
     {{- fail "production profile requires HTTPS ingress" -}}
   {{- end -}}

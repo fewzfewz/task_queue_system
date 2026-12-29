@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	StreamKey        = "task_queue:webhooks:stream"
-	Group            = "dispatcher-group"
+	StreamKey         = "task_queue:webhooks:stream"
+	Group             = "dispatcher-group"
 	DefaultMaxRetries = 5
 	DefaultBaseDelay  = 1 * time.Second
 	DefaultMaxDelay   = 5 * time.Minute
@@ -161,7 +161,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, ev Event, msgID string) {
 
 		if err == nil {
 			d.redis.XAck(ctx, StreamKey, Group, msgID)
-			metrics.WebhookDeliveryTotal.WithLabelValues(ev.TenantID, "delivered").Inc()
+			metrics.WebhookDeliveryTotal.WithLabelValues("delivered").Inc()
 			return
 		}
 
@@ -170,7 +170,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, ev Event, msgID string) {
 			d.logger.Warn("webhook rejected with client error, not retrying",
 				"job_id", ev.JobID, "error", err)
 			d.redis.XAck(ctx, StreamKey, Group, msgID)
-			metrics.WebhookDeliveryFailuresTotal.WithLabelValues(ev.TenantID, "client_error").Inc()
+			metrics.WebhookDeliveryFailuresTotal.WithLabelValues("client_error").Inc()
 			return
 		}
 
@@ -179,11 +179,11 @@ func (d *Dispatcher) dispatch(ctx context.Context, ev Event, msgID string) {
 			"attempt", attempt+1,
 			"max_retries", d.config.MaxRetries,
 			"error", err)
-		metrics.WebhookDeliveryFailuresTotal.WithLabelValues(ev.TenantID, "retry").Inc()
+		metrics.WebhookDeliveryFailuresTotal.WithLabelValues("retry").Inc()
 	}
 
 	d.logger.Error("webhook marked as dead after all attempts", "job_id", ev.JobID)
-	metrics.WebhookDeliveryFailuresTotal.WithLabelValues(ev.TenantID, "exhausted_retries").Inc()
+	metrics.WebhookDeliveryFailuresTotal.WithLabelValues("exhausted_retries").Inc()
 	d.redis.XAck(ctx, StreamKey, Group, msgID)
 }
 
@@ -194,7 +194,7 @@ func (d *Dispatcher) backoff(attempt int) time.Duration {
 		delay = d.config.MaxDelay
 	}
 	// Add ±25% jitter.
-	jitter := time.Duration(rand.Int63n(int64(delay / 2))) - time.Duration(int64(delay)/4)
+	jitter := time.Duration(rand.Int63n(int64(delay/2))) - time.Duration(int64(delay)/4)
 	return delay + jitter
 }
 
@@ -241,7 +241,7 @@ func (d *Dispatcher) send(ctx context.Context, ev Event) (int, error) {
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	
+
 	if ev.Secret != "" {
 		sig := sign(body, ev.Secret)
 		req.Header.Set("X-Webhook-Signature", "sha256="+sig)

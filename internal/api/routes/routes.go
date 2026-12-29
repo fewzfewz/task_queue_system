@@ -76,8 +76,11 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 	mux.HandleFunc("GET /client/login", h.ServeClientLoginPage)
 	mux.HandleFunc("GET /client/dashboard", h.ServeClientDashboard)
 
-	// ── Client registration API (open, no auth required) ──────────────────────
-	mux.HandleFunc("POST /api/v1/register", h.RegisterClient)
+	// Public self-registration is optional. Operator registration remains
+	// available when self-service onboarding is disabled.
+	if cfg.PublicRegistrationEnabled {
+		mux.HandleFunc("POST /api/v1/register", h.RegisterClient)
+	}
 
 	// ── Authenticated routes (API key or session cookie) ──────────────────────
 	auth := middleware.RequireAuth(cfg, sessions, store)
@@ -152,6 +155,7 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 	operatorWrite("PATCH /api/v1/job-types/{name}", h.UpdateJobType)
 	operatorWrite("DELETE /api/v1/clients/{tenant_id}", h.RevokeClient)
 	operatorWrite("POST /api/v1/clients/{tenant_id}/rotate", h.RotateClientKey)
+	operatorWrite("POST /api/v1/clients", h.RegisterClient)
 	operatorWrite("PUT /api/v1/clients/{tenant_id}/config", h.UpdateClientConfig)
 	operatorWrite("POST /api/v1/clients/{tenant_id}/keys", h.CreateScopedKey)
 	operatorRead("GET /api/v1/clients/{tenant_id}/keys", h.ListScopedKeys)

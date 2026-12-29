@@ -34,8 +34,8 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "Queue depth high for {{ $labels.queue }} / {{ $labels.tenant_id }}"
-            description: "Queue {{ $labels.queue }} tenant {{ $labels.tenant_id }} depth is {{ $value }}."
+            summary: "Queue depth high for {{ $labels.queue }}"
+            description: "Queue {{ $labels.queue }} depth is {{ $value }}."
 
         - alert: TaskQueueNoBusyWorkers
           expr: task_queue_worker_busy_ratio < 0.05
@@ -65,13 +65,13 @@ spec:
             description: "Failed job count increased sharply in the last 15 minutes ({{ $value }} failures)."
 
         - alert: TaskQueueHighFailureRate
-          expr: rate(task_queue_jobs_total{status="failed"}[5m]) / rate(task_queue_jobs_total[5m]) > 0.1
+          expr: sum by (job_type) (rate(task_queue_jobs_total{status="failed"}[5m])) / clamp_min(sum by (job_type) (rate(task_queue_jobs_total[5m])), 0.001) > 0.1
           for: 5m
           labels:
             severity: critical
           annotations:
             summary: "High job failure rate"
-            description: "Failure rate is above 10% ({{ $value | humanizePercentage }}) for job_type={{ $labels.job_type }}, tenant={{ $labels.tenant_id }}."
+            description: "Failure rate is above 10% ({{ $value | humanizePercentage }}) for job_type={{ $labels.job_type }}."
 
         - alert: TaskQueueSLABreach
           expr: sum(rate(task_queue_job_sla_compliance_total{compliant="false"}[5m])) / sum(rate(task_queue_job_sla_compliance_total[5m])) > 0.05
