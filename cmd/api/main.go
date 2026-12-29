@@ -69,18 +69,21 @@ func run() error {
 	redisClient := redisutil.NewClient(cfg)
 
 	// PING Redis to ensure the connection is alive
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := redisClient.Ping(ctx).Err(); err != nil {
+	pingCtx, pingCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := redisClient.Ping(pingCtx).Err(); err != nil {
+		pingCancel()
 		return fmt.Errorf("failed to connect to redis: %w", err)
 	}
+	pingCancel()
 	log.Info("connected to redis", "host", cfg.RedisHost)
 
 	// ── 4. Initialise Queue and Store ─────────────────────────────────────────
 	q := redisqueue.NewWithRateLimit(redisClient, "jobs", cfg.TenantRateLimit)
 
 	// Initialise store based on configuration (Redis, Postgres, or Dual)
-	store, err := storage.InitStore(ctx, cfg, redisClient)
+	storeCtx, storeCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer storeCancel()
+	store, err := storage.InitStore(storeCtx, cfg, redisClient)
 	if err != nil {
 		return fmt.Errorf("failed to initialise storage: %w", err)
 	}
