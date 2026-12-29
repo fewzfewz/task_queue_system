@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -13,6 +14,8 @@ import (
 type Config struct {
 	// ServerPort is the HTTP port the API will listen on. Default: 8080
 	ServerPort string
+	// MetricsPort is the API's internal Prometheus listener, separate from public HTTP.
+	MetricsPort string
 
 	// RedisHost is the Redis server address, e.g. "localhost:6379".
 	RedisHost string
@@ -56,6 +59,8 @@ type Config struct {
 	// LoginRateLimit is the maximum number of login attempts per IP per minute.
 	// Default: 5.
 	LoginRateLimit int
+	// TrustedProxyCIDRs lists ingress proxy ranges allowed to supply X-Forwarded-For.
+	TrustedProxyCIDRs string
 
 	// OIDC settings enable optional operator SSO with group-based roles.
 	OIDCIssuerURL    string
@@ -126,12 +131,15 @@ type Config struct {
 	// the scheduler moves it to the archive table or purges it from memory.
 	// Default: 7. Set to 0 to disable archiving.
 	ArchiveAgeDays int
+	// RetentionDays deletes archived and dead-letter jobs after this many days.
+	RetentionDays int
 }
 
 // Load reads environment variables and returns a populated Config with defaults.
 func Load() *Config {
 	return &Config{
 		ServerPort:               getEnvOrDefault("PORT", "8080"),
+		MetricsPort:              getEnvOrDefault("METRICS_PORT", "9091"),
 		RedisHost:                getEnvOrDefault("REDIS_HOST", "localhost:6379"),
 		RedisSentinelAddrs:       getEnvOrDefault("REDIS_SENTINEL_ADDRS", ""),
 		RedisSentinelMaster:      getEnvOrDefault("REDIS_SENTINEL_MASTER", ""),
@@ -148,6 +156,7 @@ func Load() *Config {
 		ReadonlyPassword:         getEnvOrDefault("READONLY_PASSWORD", ""),
 		SessionTTLSeconds:        getEnvAsInt("SESSION_TTL_SECONDS", 28800),
 		LoginRateLimit:           getEnvAsInt("LOGIN_RATE_LIMIT", 5),
+		TrustedProxyCIDRs:        os.Getenv("TRUSTED_PROXY_CIDRS"),
 		OIDCIssuerURL:            os.Getenv("OIDC_ISSUER_URL"),
 		OIDCClientID:             os.Getenv("OIDC_CLIENT_ID"),
 		OIDCClientSecret:         os.Getenv("OIDC_CLIENT_SECRET"),
@@ -170,6 +179,7 @@ func Load() *Config {
 		OTELExporterOTLPEndpoint: getEnvOrDefault("OTEL_EXPORTER_OTLP_ENDPOINT", ""),
 		RegisterRateLimit:        getEnvAsInt("REGISTER_RATE_LIMIT", 10),
 		ArchiveAgeDays:           getEnvAsInt("ARCHIVE_AGE_DAYS", 7),
+		RetentionDays:            getEnvAsInt("RETENTION_DAYS", 30),
 	}
 }
 
@@ -189,6 +199,21 @@ func (c *Config) Validate() error {
 	}
 	if c.ServerPort == "" {
 		return fmt.Errorf("PORT is required")
+	}
+	if c.MetricsPort != "" && c.MetricsPort == c.ServerPort {
+		return fmt.Errorf("METRICS_PORT must differ from PORT")
+	}
+	if c.RetentionDays < 0 {
+		return fmt.Errorf("RETENTION_DAYS cannot be negative")
+	}
+	for _, raw := range strings.Split(c.TrustedProxyCIDRs, ",") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if _, err := netip.ParsePrefix(raw); err != nil {
+			return fmt.Errorf("invalid TRUSTED_PROXY_CIDRS entry %q: %w", raw, err)
+		}
 	}
 	if c.ApiKey == "" {
 		return fmt.Errorf("API_KEY is required")

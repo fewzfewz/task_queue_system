@@ -50,12 +50,12 @@ The task queue system is composed of four independent binaries that coordinate t
 - Serves DLQ admin console (`GET /admin/dlq`) — focused dead-letter queue management
 - Auth login (`POST /api/v1/login`) — starts a server-side httpOnly session (cookie + CSRF token); logout/session endpoints at `/api/v1/logout`, `/api/v1/session`
 - Circuit-breaker proxy (`GET /api/v1/circuit-breakers`, `POST /api/v1/circuit-breakers/reset/{type}`) — forwards `X-API-Key` to the worker on `WORKER_ADDR`
-- Exposes metrics and worker health (`GET /metrics`, `/workers`)
+- Exposes metrics on the internal API listener (`GET /metrics` on port 9091) and authenticated worker health on `/workers`
 - SSE event stream (`GET /events`) — real-time job status updates, authenticated per connection
 - DLQ management endpoints (`/api/v1/dlq/*`)
 - Webhooks CRUD (`/api/v1/webhooks/*`)
 - Swagger UI at `/swagger/`
-- Auth: machine clients use the `X-API-Key` header; browsers use session cookies (`tq_session`, HttpOnly + Secure + SameSite=Strict) with `X-CSRF-Token` on mutating calls. Only `/healthz`, `/readyz`, `/api/v1/login`, and the login/metrics/DLQ/UI pages are unauthenticated.
+- Auth: machine clients use the `X-API-Key` header; browsers use session cookies (`tq_session`, HttpOnly + Secure + SameSite=Strict) with `X-CSRF-Token` on mutating calls. Public API health, login, and page shells are unauthenticated; internal metrics are isolated by port and network policy.
 
 ### cmd/worker — Job Executor (port 8081)
 - Runs N concurrent worker goroutines (configurable via `WORKER_POOL_SIZE`)
@@ -155,7 +155,7 @@ Each priority level has 3 hash-based partitions for concurrency.
 - `/healthz`, `/readyz`: No auth (health checks)
 - `/api/v1/login`: No auth (accepts username/password; starts a session, never returns the API key)
 - `/api/v1/logout`: Any authenticated session + CSRF token (revokes the session)
-- `/`, `/ui`, `/admin/dlq`, `/login`, `/metrics`, `/swagger/`: No auth for the page shell (Prometheus scraping; the UI loads data only through authenticated APIs)
+- `/`, `/ui`, `/admin/dlq`, `/login`, `/swagger/`: Public page shells; the UI loads data only through authenticated APIs. API `/metrics` is served on the separate internal port `9091` and is absent from public API routing.
 - `GET /events` (SSE): Auth required; session connections re-validate every 15s and are torn down on expiry
 - Read endpoints (jobs, stats, workers, DLQ GET, circuit breakers): Auth required — `X-API-Key` header or valid session cookie
 - Mutating endpoints (job control, DLQ replay/purge, webhooks, CB reset): Auth + `admin` role + `X-CSRF-Token` header

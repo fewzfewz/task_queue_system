@@ -1,0 +1,12 @@
+{
+  "backup_set": "/path/to/verified/off-cluster/backup-set",
+  "deployment_version": "image-digest-or-release-id",
+  "incident_at_utc": "2026-01-01T00:00:00Z",
+  "last_accepted_at_utc": "2026-01-01T00:00:00Z",
+  "recovery_point_at_utc": "2026-01-01T00:00:00Z",
+  "service_resumed_at_utc": "2026-01-01T00:00:00Z",
+  "store_failover_passed": false,
+  "sample_job_completed": false,
+  "duplicate_jobs_observed": 0,
+  "lost_jobs_observed": 0
+}

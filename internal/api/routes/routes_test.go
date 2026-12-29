@@ -45,7 +45,7 @@ func TestNewRouter_RegistersRoutes(t *testing.T) {
 		{"GET", "/ui", 200},
 		{"GET", "/login", 200},
 		{"GET", "/admin/dlq", 200},
-		{"GET", "/metrics", 200},
+		{"GET", "/metrics", 404},
 		{"GET", "/api/v1/session", 200},
 		{"GET", "/api/v1/stats", 401},
 		{"GET", "/workers", 401},

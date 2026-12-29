@@ -32,24 +32,31 @@ import (
 
 // JobHandler holds the dependencies for the job-related HTTP handlers.
 type JobHandler struct {
-	service          *service.JobService
-	webhookStore     *webhooks.WebhookStore
-	jobTypeStore     *jobtypes.Store
-	sseBroker        *sse.Broker
-	logger           *slog.Logger
-	apiKey           string
-	adminUsername    string
-	adminPassword    string
-	readonlyUsername string
-	readonlyPassword string
-	sessions         session.Store
-	loginLimiter     *session.LoginLimiter
-	registerLimiter  *session.LoginLimiter
-	oidcClient       *oidcClient
-	oidcRequireSSO   bool
-	workerAddr       string
-	sseCheckInterval time.Duration
+	service           *service.JobService
+	webhookStore      *webhooks.WebhookStore
+	jobTypeStore      *jobtypes.Store
+	sseBroker         *sse.Broker
+	logger            *slog.Logger
+	apiKey            string
+	adminUsername     string
+	adminPassword     string
+	readonlyUsername  string
+	readonlyPassword  string
+	sessions          session.Store
+	loginLimiter      session.Limiter
+	registerLimiter   session.Limiter
+	trustedProxyCIDRs string
+	oidcClient        *oidcClient
+	oidcRequireSSO    bool
+	workerAddr        string
+	sseCheckInterval  time.Duration
 }
+
+func (h *JobHandler) SetPublicLimiters(login, register session.Limiter) {
+	h.loginLimiter, h.registerLimiter = login, register
+}
+
+func (h *JobHandler) SetTrustedProxyCIDRs(raw string) { h.trustedProxyCIDRs = raw }
 
 // maxRequestBodyBytes defines the default 1MB payload ingestion limit to prevent DoS.
 const maxRequestBodyBytes = 1 << 20 // 1 MB (1048576 bytes)

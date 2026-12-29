@@ -307,6 +307,10 @@ func (d *defaultMaintenanceExecutor) ArchiveOldJobs(ctx context.Context, age tim
 	return d.svc.ArchiveOldJobs(ctx, age)
 }
 
+func (d *defaultMaintenanceExecutor) PurgeRetainedData(ctx context.Context, age time.Duration) (int64, int64, error) {
+	return d.svc.PurgeRetainedData(ctx, age)
+}
+
 // runMaintenanceTick executes the 5 maintenance routines only if the elector holds active leadership.
 // It verifies leadership before and between routines, returning true if routines were executed.
 func runMaintenanceTick(ctx context.Context, exec MaintenanceExecutor, elector *LeaderElector, cfg *config.Config, log *slog.Logger, tickCount int) (int, bool) {
@@ -387,12 +391,28 @@ func runMaintenanceTick(ctx context.Context, exec MaintenanceExecutor, elector *
 			}
 		}
 	}
-	if cfg.ArchiveAgeDays > 0 && tickCount%2400 == 0 {
+	archiveInterval := 2400
+	if cfg.StoreBackend == "postgres" {
+		archiveInterval = 5
+	}
+	if cfg.ArchiveAgeDays > 0 && tickCount%archiveInterval == 0 {
 		archived, err := exec.ArchiveOldJobs(ctx, time.Duration(cfg.ArchiveAgeDays)*24*time.Hour)
 		if err != nil {
 			log.Error("job archiving failed", "error", err)
 		} else if archived > 0 {
 			log.Info("old jobs archived/purged", "count", archived, "age_days", cfg.ArchiveAgeDays)
+		}
+	}
+	if cfg.RetentionDays > 0 && tickCount%5 == 0 {
+		if purger, ok := exec.(interface {
+			PurgeRetainedData(context.Context, time.Duration) (int64, int64, error)
+		}); ok {
+			archive, dlq, err := purger.PurgeRetainedData(ctx, time.Duration(cfg.RetentionDays)*24*time.Hour)
+			if err != nil {
+				log.Error("retention purge failed", "error", err)
+			} else if archive+dlq > 0 {
+				log.Info("expired records purged", "archive", archive, "dlq", dlq)
+			}
 		}
 	}
 

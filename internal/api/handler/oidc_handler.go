@@ -92,7 +92,7 @@ func (h *JobHandler) StartOIDCLogin(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !h.loginLimiter.Allow(clientIP(r)) {
+	if !h.loginLimiter.Allow(h.clientIP(r)) {
 		http.Error(w, "too many login attempts", http.StatusTooManyRequests)
 		return
 	}

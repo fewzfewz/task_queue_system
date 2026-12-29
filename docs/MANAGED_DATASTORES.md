@@ -7,6 +7,24 @@ and job records before switching endpoints; changing Helm values alone does not
 copy data. The raw Kubernetes manifests remain the main deployment path in the
 [production runbook](../README-production.md).
 
+## Selected production profile
+
+The production overlay is
+[`deploy/helm/task-queue/values-production.example.yaml`](../deploy/helm/task-queue/values-production.example.yaml).
+Copy it to a private file and replace the example endpoints, CIDRs, trusted
+ingress proxy ranges, and all three image digests. It intentionally fails Helm
+validation until real digests are supplied. Create the `task-queue-secrets`
+Secret with `api-key`, `admin-password`, `redis-password`, and `conn-str` before
+installing. The PostgreSQL connection string must verify the server certificate.
+Apply migration 014 with the rest of the schema before rolling out the new
+application version. Use the same overlay for every upgrade and rollback.
+
+The production gate enforces external TLS Redis, PostgreSQL as the authoritative
+store, positive archive and retention periods, trusted proxy CIDRs, and pinned
+image digests. It does not provision the managed services or prove their HA,
+backup, or network configuration. Validate those with the recovery and capacity
+drills before accepting production traffic.
+
 The bundled Redis StatefulSet is a single node. The chart rejects
 `replicas.redis` values other than `1` because multiple independent Redis pods
 behind one Service would split queue state. An external managed service is

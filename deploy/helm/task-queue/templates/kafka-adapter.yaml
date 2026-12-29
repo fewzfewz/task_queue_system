@@ -1,0 +1,135 @@
+{{- if .Values.kafka.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: task-queue-kafka
+  namespace: {{ include "task-queue.namespace" . }}
+---
+{{- range .Values.kafka.inbound }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: task-queue-kafka-in-{{ .name }}
+  namespace: {{ include "task-queue.namespace" $ }}
+spec:
+  replicas: {{ default 1 .replicas }}
+  selector:
+    matchLabels:
+      app: task-queue-kafka-adapter
+      adapter: {{ .name }}
+  template:
+    metadata:
+      labels:
+        app: task-queue-kafka-adapter
+        adapter: {{ .name }}
+    spec:
+      serviceAccountName: task-queue-kafka
+      containers:
+        - name: adapter
+          image: {{ $.Values.kafka.image | quote }}
+          command: ["/app/kafka-adapter"]
+          env:
+            - name: KAFKA_ADAPTER_MODE
+              value: inbound
+            - name: KAFKA_BROKERS
+              value: {{ $.Values.kafka.brokers | quote }}
+            - name: KAFKA_TOPIC
+              value: {{ .topic | quote }}
+            - name: KAFKA_DLQ_TOPIC
+              value: {{ .dlqTopic | quote }}
+            - name: KAFKA_GROUP_ID
+              value: {{ .groupID | quote }}
+            - name: KAFKA_TLS_ENABLED
+              value: {{ $.Values.kafka.tlsEnabled | quote }}
+            - name: TASK_QUEUE_URL
+              value: {{ .apiURL | quote }}
+            - name: TASK_QUEUE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .tenantKeySecret | quote }}
+                  key: api-key
+            {{- if $.Values.kafka.sasl.enabled }}
+            - name: KAFKA_SASL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.kafka.secretName | quote }}
+                  key: sasl-username
+            - name: KAFKA_SASL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.kafka.secretName | quote }}
+                  key: sasl-password
+            - name: KAFKA_SASL_MECHANISM
+              value: {{ $.Values.kafka.sasl.mechanism | quote }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+---
+{{- end }}
+{{- if .Values.kafka.outbound.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: task-queue-kafka-outbound
+  namespace: {{ include "task-queue.namespace" . }}
+spec:
+  replicas: {{ default 1 .Values.kafka.outbound.replicas }}
+  selector:
+    matchLabels:
+      app: task-queue-kafka-adapter
+      adapter: outbound
+  template:
+    metadata:
+      labels:
+        app: task-queue-kafka-adapter
+        adapter: outbound
+    spec:
+      serviceAccountName: task-queue-kafka
+      containers:
+        - name: adapter
+          image: {{ .Values.kafka.image | quote }}
+          command: ["/app/kafka-adapter"]
+          env:
+            - name: KAFKA_ADAPTER_MODE
+              value: outbound
+            - name: KAFKA_BROKERS
+              value: {{ .Values.kafka.brokers | quote }}
+            - name: KAFKA_TOPIC
+              value: {{ .Values.kafka.outbound.topic | quote }}
+            - name: KAFKA_TLS_ENABLED
+              value: {{ .Values.kafka.tlsEnabled | quote }}
+            - name: POSTGRES_CONN_STR
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret | quote }}
+                  key: conn-str
+            {{- if .Values.kafka.sasl.enabled }}
+            - name: KAFKA_SASL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.kafka.secretName | quote }}
+                  key: sasl-username
+            - name: KAFKA_SASL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.kafka.secretName | quote }}
+                  key: sasl-password
+            - name: KAFKA_SASL_MECHANISM
+              value: {{ .Values.kafka.sasl.mechanism | quote }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+{{- end }}
+{{- end }}

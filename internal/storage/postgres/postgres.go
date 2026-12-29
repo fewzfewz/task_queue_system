@@ -909,11 +909,28 @@ func (s *PostgresStore) ArchiveOldJobs(ctx context.Context, cutoff time.Time) (i
 	query := `
 		WITH moved AS (
 			DELETE FROM jobs
-			WHERE status IN ('completed', 'failed', 'cancelled')
-			AND updated_at < $1
+			WHERE id IN (
+				SELECT id FROM jobs
+				WHERE status IN ('completed', 'failed', 'cancelled')
+				AND updated_at < $1
+				ORDER BY updated_at, id LIMIT 10000
+			)
 			RETURNING *
 		)
-		INSERT INTO jobs_archive SELECT * FROM moved;
+		INSERT INTO jobs_archive (
+			id, tenant_id, type, payload, status, priority, attempts, max_attempts,
+			error, result, correlation_id, timeout_seconds, version, created_at,
+			updated_at, scheduled_at, completed_at, processed_by, last_heartbeat_at,
+			webhook_url, webhook_secret, webhook_events, webhook_last_status,
+			webhook_attempts, error_history, dedup_key, dependencies, shard_key,
+			progress, cron_expr, expires_at
+		)
+		SELECT id, tenant_id, type, payload, status, priority, attempts, max_attempts,
+			error, result, correlation_id, timeout_seconds, version, created_at,
+			updated_at, scheduled_at, completed_at, processed_by, last_heartbeat_at,
+			webhook_url, webhook_secret, webhook_events, webhook_last_status,
+			webhook_attempts, error_history, dedup_key, dependencies, shard_key,
+			progress, cron_expr, expires_at FROM moved;
 	`
 	result, err := s.pool.Exec(ctx, query, cutoff)
 	if err != nil {
@@ -1020,6 +1037,31 @@ func (s *PostgresStore) DeleteDLQBefore(ctx context.Context, tenantID, jobType s
 		return 0, fmt.Errorf("postgres_store: dlq bulk delete failed: %w", err)
 	}
 	return result.RowsAffected(), nil
+}
+
+// PurgeRetainedData deletes at most batchSize expired rows from each retained
+// table per call. The scheduler repeats this under its leader lease.
+func (s *PostgresStore) PurgeRetainedData(ctx context.Context, before time.Time, batchSize int) (int64, int64, error) {
+	if batchSize <= 0 {
+		return 0, 0, fmt.Errorf("batch size must be positive")
+	}
+	archive, err := s.pool.Exec(ctx, `
+		DELETE FROM jobs_archive WHERE id IN (
+			SELECT id FROM jobs_archive WHERE updated_at < $1
+			ORDER BY updated_at, id LIMIT $2
+		)`, before, batchSize)
+	if err != nil {
+		return 0, 0, fmt.Errorf("purge archived jobs: %w", err)
+	}
+	dlq, err := s.pool.Exec(ctx, `
+		DELETE FROM dead_letter_jobs WHERE id IN (
+			SELECT id FROM dead_letter_jobs WHERE updated_at < $1
+			ORDER BY updated_at, id LIMIT $2
+		)`, before, batchSize)
+	if err != nil {
+		return archive.RowsAffected(), 0, fmt.Errorf("purge dead-letter jobs: %w", err)
+	}
+	return archive.RowsAffected(), dlq.RowsAffected(), nil
 }
 
 func (s *PostgresStore) GetFromDLQ(ctx context.Context, jobID string) (*jobs.Job, error) {

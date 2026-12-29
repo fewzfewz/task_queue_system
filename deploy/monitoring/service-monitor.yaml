@@ -24,6 +24,6 @@ spec:
     matchNames:
       - task-queue
   endpoints:
-    - port: http
+    - port: metrics
       path: /metrics
       interval: 15s

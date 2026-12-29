@@ -30,6 +30,10 @@ spec:
           env:
             - name: SCHEDULER_PORT
               value: "8082"
+            - name: ARCHIVE_AGE_DAYS
+              value: "7"
+            - name: RETENTION_DAYS
+              value: "30"
             - name: REDIS_HOST
               value: "redis.task-queue.svc.cluster.local:6379"
             - name: REDIS_PASSWORD

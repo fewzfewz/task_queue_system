@@ -67,7 +67,7 @@ Redis is the queue broker and also stores queue state, worker heartbeats, proces
 - `POST /jobs/{id}/resume` — resume a job
 - `GET /api/v1/jobs/{id}/deps` — get dependency graph
 - `GET /api/v1/stats` — system statistics
-- `GET /metrics` — Prometheus metrics
+- `GET /metrics` on the separate API metrics port (default `9091`) — Prometheus metrics
 - `GET /workers` — active worker instances
 - `GET /events` — SSE job event stream
 - `GET /healthz` — liveness probe
@@ -90,6 +90,7 @@ Redis is the queue broker and also stores queue state, worker heartbeats, proces
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `8080` | API HTTP port |
+| `METRICS_PORT` | `9091` | API internal Prometheus port; `/metrics` is not served on the public API port |
 | `WORKER_PORT` | `8081` | Worker metrics/health port |
 | `SCHEDULER_PORT` | `8082` | Scheduler metrics/health port |
 | `REDIS_HOST` | `localhost:6379` | Redis address |
@@ -114,6 +115,8 @@ Redis is the queue broker and also stores queue state, worker heartbeats, proces
 | `SESSION_TTL_SECONDS` | `28800` | Operator UI session lifetime (seconds) |
 | `LOGIN_RATE_LIMIT` | `5` | Login attempts per IP per minute |
 | `REGISTER_RATE_LIMIT` | `10` | Client registration attempts per IP per minute |
+| `TRUSTED_PROXY_CIDRS` | empty | Comma-separated trusted ingress proxy ranges whose forwarded client addresses may be used for limits |
+| `RETENTION_DAYS` | `30` | PostgreSQL archive and DLQ deletion age |
 | `WORKER_ADDR` | `localhost:8081` | Worker address for the circuit-breaker proxy |
 | `SLA_TARGET_SECONDS` | `300` | SLA target in seconds |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `` | OpenTelemetry gRPC endpoint |
@@ -393,7 +396,7 @@ curl http://localhost:8080/readyz
 Get metrics and workers:
 
 ```bash
-curl http://localhost:8080/metrics
+curl http://localhost:9091/metrics
 curl http://localhost:8080/workers -H "X-API-Key: secret-api-key"
 ```
 
@@ -775,12 +778,9 @@ Verify the HMAC signature on the incoming webhook payload to ensure it genuinely
 
 ## Project Roadmap & Remaining Work
 
-Core functionality is production-ready. Remaining items are optional hardening and polish:
-
-- **Deployment & Infrastructure:**
-  - Document TLS / Ingress setup for Kubernetes deployments.
-  - Finalize production-grade Namespace, Service Account, and RBAC hardening.
-- **Testing & Tooling:**
-  - Integration tests for HashiCorp Vault tenant-level secret rotation.
-
-See [docs/ROADMAP.md](/home/fewzan/Projects/task-queue-system/docs/ROADMAP.md) for the full completed-feature history.
+Core functionality is implemented, but production qualification remains open.
+The selected production path uses Helm with managed PostgreSQL and Redis, a
+30-day archive and DLQ retention period, and the recovery and capacity gates in
+[the production contract](docs/PRODUCTION_CONTRACT.md). SDK package publication
+and Kafka deployment are prepared but have not been performed. See
+[the roadmap](docs/ROADMAP.md) for current status and completed-feature history.

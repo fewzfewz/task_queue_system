@@ -118,6 +118,28 @@ The elapsed time includes image download if images are not already present.
 Measure the full operational RTO separately, including incident detection,
 provisioning, data transfer, validation, and application restart.
 
+### Production qualification record
+
+After a controlled managed Redis and PostgreSQL failover and a full restore,
+copy `scripts/recovery/qualification.example.json` to a private evidence file.
+Record the incident time, last accepted job time, recovered data point, and
+time a sample job completed after service resumed. Include observed duplicate
+and lost job counts and the immutable deployment version. Then run:
+
+```bash
+scripts/recovery/restore-drill.sh "$backup_set" > restore-report.txt
+python3 scripts/recovery/qualify.py recovery-evidence.json restore-report.txt \
+  --output recovery-qualification.json
+```
+
+The checker requires the restore report, failover and sample-job confirmations,
+RPO at most five minutes, RTO at most one hour, and zero observed lost jobs.
+Duplicate executions are recorded because delivery is at least once. Keep the source evidence,
+restore log, qualification JSON, backup verification, WAL restore record, and
+managed-service failover events together. The checker validates recorded
+evidence; it cannot perform provider-specific failover or prove the timestamps
+are genuine.
+
 ## Production recovery procedure
 
 1. Declare the recovery point and preserve the damaged environment for

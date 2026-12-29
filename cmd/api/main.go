@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
 	_ "task-queue-system/docs"
 
 	"task-queue-system/internal/api/routes"
@@ -91,6 +93,12 @@ func run() error {
 	mux.HandleFunc("/healthz", checker.Live)
 	mux.HandleFunc("/readyz", checker.Ready)
 	mux.Handle("/", router)
+	metricsMux := http.NewServeMux()
+	metricsMux.Handle("GET /metrics", promhttp.Handler())
+	metricsSrv := &http.Server{
+		Addr: fmt.Sprintf(":%s", cfg.MetricsPort), Handler: metricsMux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
 
 	srv := &http.Server{
 		Addr:    fmt.Sprintf(":%s", cfg.ServerPort),
@@ -105,6 +113,12 @@ func run() error {
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("http server failed", "error", err)
+			os.Exit(1)
+		}
+	}()
+	go func() {
+		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("metrics server failed", "error", err)
 			os.Exit(1)
 		}
 	}()
@@ -123,6 +137,9 @@ func run() error {
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Error("HTTP server forced to shutdown", "error", err)
+	}
+	if err := metricsSrv.Shutdown(shutdownCtx); err != nil {
+		log.Error("metrics server forced to shutdown", "error", err)
 	}
 
 	// Also cleanly close the redis connection

@@ -9,11 +9,12 @@
 
 ## Still Open
 
-### High Priority
-
-| # | Item | Location | Effort | Notes |
-|---|------|----------|--------|-------|
-None — all items completed.
+The release gates in [PRODUCTION_CONTRACT.md](PRODUCTION_CONTRACT.md) remain open:
+production backup and failover qualification, capacity validation, and proof
+that 30-day archive and DLQ deletion keeps pace with load. The main CI workflow
+also has a YAML error at line 130; its repair is intentionally deferred.
+SDK packages and Kafka deployments are prepared, pending operator credentials,
+topic/registry ownership, and release decisions.
 
 ---
 
@@ -92,11 +93,10 @@ None — all items completed.
 - [x] Middleware / Interceptor Pipeline
 - [x] Operator "Panic Buttons" (Manual Queue Pausing)
 - [x] Full-Text Payload Search in the UI
-- [ ] Job-Level TTL (Time-To-Live)
 - [x] Job-Level TTL (Time-To-Live)
 - [x] True Dead Letter Queue (DLQ) with isolated storage
 - [x] Global Concurrency Limits (Per Job Type)
 - [x] RBAC (Role-Based Access Control)
 - [x] Audit Logging for security actions
-- [x] Redis Sentinel / Cluster Support (HA)
+- [x] Redis Sentinel client support (Redis Cluster remains unqualified)
 - [x] Batch Processing (ability for a worker to pull 50-100 jobs off the queue at once and pass them to the plugin as an array)

@@ -1012,6 +1012,21 @@ func (s *JobService) ArchiveOldJobs(ctx context.Context, maxAge time.Duration) (
 	return s.store.ArchiveOldJobs(ctx, cutoff)
 }
 
+// PurgeRetainedData removes a bounded batch of expired PostgreSQL archive and
+// dead-letter records. Production uses PostgreSQL as the authoritative store.
+func (s *JobService) PurgeRetainedData(ctx context.Context, age time.Duration) (int64, int64, error) {
+	if age <= 0 {
+		return 0, 0, nil
+	}
+	purger, ok := s.store.(interface {
+		PurgeRetainedData(context.Context, time.Time, int) (int64, int64, error)
+	})
+	if !ok {
+		return 0, 0, nil
+	}
+	return purger.PurgeRetainedData(ctx, time.Now().UTC().Add(-age), 10000)
+}
+
 func (s *JobService) SubscribeCancellations(ctx context.Context) (<-chan string, error) {
 	return s.queue.SubscribeCancellations(ctx)
 }

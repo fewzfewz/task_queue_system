@@ -1,0 +1,27 @@
+# Copy to a private values file and replace every example endpoint, range, and
+# image digest before deploying. The example digest intentionally fails chart
+# validation so this file cannot be installed unchanged.
+production:
+  enabled: true
+images:
+  tags:
+    api: registry.example.invalid/task-queue-api@sha256:REPLACE_ME
+    worker: registry.example.invalid/task-queue-worker@sha256:REPLACE_ME
+    scheduler: registry.example.invalid/task-queue-scheduler@sha256:REPLACE_ME
+redis:
+  enabled: false
+  auth:
+    enabled: true
+  tls:
+    enabled: true
+env:
+  REDIS_HOST: redis.example.invalid:6379
+  STORE_BACKEND: postgres
+  ARCHIVE_AGE_DAYS: "7"
+  RETENTION_DAYS: "30"
+  TRUSTED_PROXY_CIDRS: "192.0.2.0/24"
+networkPolicy:
+  externalRedisCIDRs: ["192.0.2.0/24"]
+  externalRedisPorts: [6379]
+  postgresCIDRs: ["198.51.100.0/24"]
+  postgresPort: 5432

@@ -155,6 +155,8 @@ func NewRedisStore(client redis.UniversalClient, ttl time.Duration) *RedisStore 
 	}
 }
 
+func (s *RedisStore) Client() redis.UniversalClient { return s.client }
+
 // TTL returns the configured session lifetime.
 func (s *RedisStore) TTL() time.Duration { return s.ttl }
 
@@ -259,6 +261,34 @@ type LoginLimiter struct {
 	max    int
 	window time.Duration
 	hits   map[string][]time.Time
+}
+
+// Limiter is shared by local and Redis-backed public endpoint limiters.
+type Limiter interface{ Allow(key string) bool }
+
+// RedisLimiter shares a fixed-window limit across API replicas. Every key has
+// a TTL, so client addresses cannot grow the keyspace forever.
+type RedisLimiter struct {
+	client redis.UniversalClient
+	prefix string
+	max    int
+	window time.Duration
+}
+
+var incrementLimit = redis.NewScript(`
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+return count`)
+
+func NewRedisLimiter(client redis.UniversalClient, prefix string, max int, window time.Duration) *RedisLimiter {
+	return &RedisLimiter{client: client, prefix: prefix, max: max, window: window}
+}
+
+func (l *RedisLimiter) Allow(key string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	count, err := incrementLimit.Run(ctx, l.client, []string{l.prefix + key}, l.window.Milliseconds()).Int64()
+	return err == nil && count <= int64(l.max)
 }
 
 // NewLoginLimiter allows at most max attempts per window per key.

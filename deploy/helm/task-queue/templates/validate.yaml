@@ -1,6 +1,56 @@
 {{- if ne (int .Values.replicas.redis) 1 -}}
 {{- fail "replicas.redis must be 1: multiple standalone Redis pods behind one Service would split queue state; use redis.enabled=false with managed Redis or Sentinel for HA" -}}
 {{- end -}}
+{{- if .Values.production.enabled -}}
+  {{- if or (not .Values.ingress.enabled) (not .Values.tls.enabled) -}}
+    {{- fail "production profile requires HTTPS ingress" -}}
+  {{- end -}}
+  {{- if .Values.redis.enabled -}}
+    {{- fail "production profile requires external managed Redis" -}}
+  {{- end -}}
+  {{- if ne .Values.env.STORE_BACKEND "postgres" -}}
+    {{- fail "production profile requires STORE_BACKEND=postgres" -}}
+  {{- end -}}
+  {{- if not .Values.redis.tls.enabled -}}
+    {{- fail "production profile requires Redis TLS" -}}
+  {{- end -}}
+  {{- if empty .Values.env.TRUSTED_PROXY_CIDRS -}}
+    {{- fail "production profile requires trusted ingress proxy CIDRs" -}}
+  {{- end -}}
+  {{- if or (lt (int .Values.env.ARCHIVE_AGE_DAYS) 1) (lt (int .Values.env.RETENTION_DAYS) 1) -}}
+    {{- fail "production profile requires positive archive and retention periods" -}}
+  {{- end -}}
+  {{- range $name, $image := dict "api" .Values.images.tags.api "worker" .Values.images.tags.worker "scheduler" .Values.images.tags.scheduler -}}
+    {{- if not (regexMatch "@sha256:[a-f0-9]{64}$" $image) -}}
+      {{- fail (printf "production image %s must use an immutable sha256 digest" $name) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if .Values.kafka.enabled -}}
+  {{- if not (regexMatch "@sha256:[a-f0-9]{64}$" .Values.kafka.image) -}}
+    {{- fail "Kafka adapter image must use an immutable sha256 digest" -}}
+  {{- end -}}
+  {{- if or (empty .Values.kafka.brokers) (empty .Values.kafka.brokerCIDRs) (not .Values.kafka.tlsEnabled) -}}
+    {{- fail "Kafka adapter requires brokers, broker CIDRs, and TLS" -}}
+  {{- end -}}
+  {{- if and (empty .Values.kafka.inbound) (not .Values.kafka.outbound.enabled) -}}
+    {{- fail "Kafka adapter needs at least one inbound or outbound workload" -}}
+  {{- end -}}
+  {{- range .Values.kafka.inbound -}}
+    {{- if or (empty .name) (empty .topic) (empty .dlqTopic) (empty .groupID) (empty .apiURL) (empty .tenantKeySecret) (empty .apiEgressCIDRs) -}}
+      {{- fail "each Kafka inbound workload needs name, topics, group, API URL, tenant key Secret, and API egress CIDRs" -}}
+    {{- end -}}
+    {{- if not (hasPrefix "https://" .apiURL) -}}
+      {{- fail "Kafka inbound API URL must use HTTPS" -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if and .Values.kafka.outbound.enabled (empty .Values.kafka.outbound.topic) -}}
+    {{- fail "Kafka outbound workload requires a topic" -}}
+  {{- end -}}
+  {{- if and .Values.kafka.outbound.enabled .Values.networkPolicy.enabled (empty .Values.networkPolicy.postgresCIDRs) -}}
+    {{- fail "Kafka outbound workload requires networkPolicy.postgresCIDRs" -}}
+  {{- end -}}
+{{- end -}}
 {{- if .Values.redis.enabled -}}
   {{- if .Values.redis.tls.enabled -}}
     {{- fail "bundled Redis does not enable TLS; use redis.enabled=false with a TLS-enabled external endpoint" -}}

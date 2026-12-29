@@ -12,6 +12,7 @@ services:
       dockerfile: deploy/local/docker/api.Dockerfile
     environment:
       PORT: "8080"
+      METRICS_PORT: "9091"
       REDIS_HOST: redis:6379
       REDIS_DB: "0"
       REDIS_PASSWORD: ""
@@ -25,6 +26,7 @@ services:
       DEMO_LOGIN_ENABLED: "true"
     ports:
       - "8080:8080"
+      - "127.0.0.1:9091:9091"
     depends_on:
       - redis
 

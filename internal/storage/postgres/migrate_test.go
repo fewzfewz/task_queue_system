@@ -283,12 +283,12 @@ func TestFullMigrationCycle_Up_Down_Up(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatalf("failed to query schema_migrations: %v", err)
 	}
-	if count != 13 {
-		t.Fatalf("expected 13 applied migrations, got %d", count)
+	if count != 14 {
+		t.Fatalf("expected 14 applied migrations, got %d", count)
 	}
 
 	// 2. Rollback DOWN to zero
-	for i := 0; i < 13; i++ {
+	for i := 0; i < 14; i++ {
 		if err := RollbackLastMigration(ctx, connStr, dir, nil); err != nil {
 			t.Fatalf("RollbackLastMigration step %d failed: %v", i+1, err)
 		}
@@ -309,8 +309,8 @@ func TestFullMigrationCycle_Up_Down_Up(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatalf("failed to query schema_migrations after re-apply: %v", err)
 	}
-	if count != 13 {
-		t.Fatalf("expected 13 applied migrations after re-apply, got %d", count)
+	if count != 14 {
+		t.Fatalf("expected 14 applied migrations after re-apply, got %d", count)
 	}
 }
 
@@ -346,8 +346,8 @@ func TestMigration_FreshInstall(t *testing.T) {
 	}
 
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 13 {
-		t.Fatalf("expected exactly 13 canonical rows in ledger, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 14 {
+		t.Fatalf("expected exactly 14 canonical rows in ledger, got %d", count)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO jobs (id, tenant_id, type, payload, status, priority)
 		VALUES ('before-kafka', 'tenant-a', 'email', '{}'::jsonb, 'pending', 'medium')`); err != nil {
@@ -413,8 +413,8 @@ func TestMigration_LegacyFullUpgrade(t *testing.T) {
 
 	// Step 4: Verify ledger is fully reconciled to canonical names
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 13 {
-		t.Fatalf("expected exactly 13 canonical migrations, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 14 {
+		t.Fatalf("expected exactly 14 canonical migrations, got %d", count)
 	}
 
 	for canonical := range legacyVersions {
@@ -468,8 +468,8 @@ func TestMigration_LegacyPartialUpgrade(t *testing.T) {
 	}
 
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 13 {
-		t.Fatalf("expected exactly 13 migrations after partial upgrade, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 14 {
+		t.Fatalf("expected exactly 14 migrations after partial upgrade, got %d", count)
 	}
 }
 
@@ -499,8 +499,8 @@ func TestMigration_DuplicatedLedgerRepair(t *testing.T) {
 
 	var preCount int
 	_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&preCount)
-	if preCount != 21 {
-		t.Fatalf("expected 21 duplicate rows before repair, got %d", preCount)
+	if preCount != 22 {
+		t.Fatalf("expected 22 duplicate rows before repair, got %d", preCount)
 	}
 
 	// Run migration to trigger duplicate repair
@@ -510,8 +510,8 @@ func TestMigration_DuplicatedLedgerRepair(t *testing.T) {
 
 	var postCount int
 	_ = pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&postCount)
-	if postCount != 13 {
-		t.Fatalf("expected 13 canonical rows after duplicate repair, got %d", postCount)
+	if postCount != 14 {
+		t.Fatalf("expected 14 canonical rows after duplicate repair, got %d", postCount)
 	}
 }
 
@@ -531,7 +531,7 @@ func TestMigration_DirectLegacyRollback(t *testing.T) {
 		t.Fatalf("initial migration failed: %v", err)
 	}
 	// Remove newer migrations so the legacy audit migration is latest.
-	for range 3 {
+	for range 4 {
 		if err := RollbackLastMigration(ctx, connStr, dir, nil); err != nil {
 			t.Fatalf("rollback newer migration: %v", err)
 		}
@@ -676,8 +676,8 @@ func TestMigration_ConcurrentRunners_AdvisoryLockSerialization(t *testing.T) {
 	}
 
 	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 13 {
-		t.Fatalf("expected exactly 13 migrations after concurrent execution, got %d", count)
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil || count != 14 {
+		t.Fatalf("expected exactly 14 migrations after concurrent execution, got %d", count)
 	}
 }
 

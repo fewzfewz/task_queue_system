@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"task-queue-system/internal/api/middleware"
@@ -22,27 +23,52 @@ type RegisterClientResponse struct {
 	Message  string `json:"message"`
 }
 
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		return strings.TrimSpace(strings.Split(xff, ",")[0])
-	}
+func (h *JobHandler) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil || h.trustedProxyCIDRs == "" {
+		return host
+	}
+	trusted := func(ip netip.Addr) bool {
+		for _, raw := range strings.Split(h.trustedProxyCIDRs, ",") {
+			prefix, err := netip.ParsePrefix(strings.TrimSpace(raw))
+			if err == nil && prefix.Contains(ip) {
+				return true
+			}
+		}
+		return false
+	}
+	if !trusted(peer) {
+		return host
+	}
+	parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		ip, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
+		if err != nil {
+			return host
+		}
+		if !trusted(ip) {
+			return ip.String()
+		}
+		if i == 0 {
+			return ip.String()
+		}
 	}
 	return host
 }
 
 // RegisterClient handles POST /api/v1/register
 func (h *JobHandler) RegisterClient(w http.ResponseWriter, r *http.Request) {
-	if h.registerLimiter != nil && !h.registerLimiter.Allow(clientIP(r)) {
+	if h.registerLimiter != nil && !h.registerLimiter.Allow(h.clientIP(r)) {
 		middleware.SendJSONError(w, http.StatusTooManyRequests, "TOO_MANY_REQUESTS", "registration rate limit exceeded")
 		return
 	}
 
 	var req RegisterClientRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		middleware.SendJSONError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid json payload")
+	if err := h.readJSON(w, r, &req); err != nil {
 		return
 	}
 

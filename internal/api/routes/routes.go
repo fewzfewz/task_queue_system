@@ -36,6 +36,13 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 	}
 
 	h := handler.New(svc, logger, cfg.ApiKey, cfg.AdminUsername, cfg.AdminPassword, sessions, cfg.WorkerAddr, cfg.LoginRateLimit, cfg.RegisterRateLimit)
+	h.SetTrustedProxyCIDRs(cfg.TrustedProxyCIDRs)
+	if redisSessions, ok := sessions.(*session.RedisStore); ok {
+		h.SetPublicLimiters(
+			session.NewRedisLimiter(redisSessions.Client(), "task_queue:limit:login:", cfg.LoginRateLimit, time.Minute),
+			session.NewRedisLimiter(redisSessions.Client(), "task_queue:limit:register:", cfg.RegisterRateLimit, time.Minute),
+		)
+	}
 	h.SetReadonlyCredentials(cfg.ReadonlyUsername, cfg.ReadonlyPassword)
 	h.SetOIDC(cfg)
 	svc.SetSSEBroker(h.SSEBroker())
@@ -61,7 +68,7 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 	mux.HandleFunc("GET /", h.ServeLandingPage) // public landing + registration
 	mux.HandleFunc("GET /ui", h.ServeAppUI)     // operator dashboard
 	mux.HandleFunc("GET /login", h.ServeLoginPage)
-	mux.HandleFunc("GET /metrics", h.GetMetrics) // Prometheus scrape target
+	mux.HandleFunc("GET /metrics", http.NotFound)
 	mux.HandleFunc("GET /admin/dlq", h.ServeAdminDLQ)
 
 	// ── Client Portal UI (auth handled client-side via localStorage) ──────────

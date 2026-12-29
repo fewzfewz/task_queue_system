@@ -6,6 +6,45 @@ also contains `/app/kafka-adapter`. Apply PostgreSQL migrations 012 and 013
 before starting it. The reference production topology uses PostgreSQL as the
 authoritative job store and managed Redis for queue delivery.
 
+The Helm chart can create separate inbound and outbound adapter Deployments
+when `kafka.enabled=true`. Configure a digest-pinned `kafka.image`, TLS brokers,
+broker network CIDRs, and at least one workload. Each inbound entry uses its
+own `tenantKeySecret` containing an `api-key` scoped to `jobs:write`, plus an
+HTTPS `apiURL` and egress CIDRs. The outbound workload reads `conn-str` from
+the chart Secret. When SASL is enabled, create `kafka.secretName` with
+`sasl-username` and `sasl-password`. Kafka is disabled in the default and
+production example values until topics, ACLs, secrets, and network ranges have
+been provisioned. Starting outbound mode enables event capture persistently;
+plan that storage growth before turning it on.
+
+For example, add this to a private production values overlay after creating
+the broker and tenant Secrets. Replace the endpoint, CIDRs, image digest, and
+topic names with the real deployment values:
+
+```yaml
+kafka:
+  enabled: true
+  image: registry.example.invalid/kafka-adapter@sha256:<64-hex-character-digest>
+  brokers: broker.example.invalid:9093
+  brokerCIDRs: ["203.0.113.0/24"]
+  tlsEnabled: true
+  inbound:
+    - name: orders
+      topic: orders.jobs
+      dlqTopic: orders.jobs.invalid
+      groupID: taskqueue-orders-v1
+      apiURL: https://api.example.invalid
+      apiEgressCIDRs: ["192.0.2.0/24"]
+      tenantKeySecret: taskqueue-orders-key
+  outbound:
+    enabled: true
+    topic: taskqueue.job-events
+```
+
+Set `kafka.sasl.enabled=true` and supply the broker credential Secret when the
+broker requires SASL. Render the overlay with `helm template` and confirm the
+adapter egress rules match the broker, API, and PostgreSQL addresses.
+
 ## Inbound job submissions
 
 Run an inbound adapter per tenant and input topic with a tenant service key

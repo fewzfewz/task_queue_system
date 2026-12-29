@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -34,7 +33,7 @@ func (h *JobHandler) Login(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusForbidden, apperr.CodePermissionDenied, "local login is disabled; use organization sign-in")
 		return
 	}
-	if !h.loginLimiter.Allow(clientIP(r)) {
+	if !h.loginLimiter.Allow(h.clientIP(r)) {
 		h.writeError(w, http.StatusTooManyRequests, apperr.CodeTooManyRequests, "too many login attempts, try again later")
 		return
 	}
@@ -43,11 +42,9 @@ func (h *JobHandler) Login(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		h.writeError(w, http.StatusBadRequest, apperr.CodeInvalidArgument, "invalid JSON body")
+	if err := h.readJSON(w, r, &req); err != nil {
 		return
 	}
-	defer r.Body.Close()
 
 	if req.Username == "" || req.Password == "" {
 		h.writeError(w, http.StatusBadRequest, apperr.CodeInvalidArgument, "username and password required")

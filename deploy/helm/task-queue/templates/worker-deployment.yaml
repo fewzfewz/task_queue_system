@@ -80,10 +80,13 @@ kind: Service
 metadata:
   name: task-queue-worker
   namespace: {{ include "task-queue.namespace" . }}
+  labels:
+    app: task-queue-worker
+    app.kubernetes.io/part-of: task-queue
 spec:
   selector:
     app: task-queue-worker
   ports:
-    - name: http
+    - name: metrics
       port: {{ .Values.networking.workerPort }}
       targetPort: {{ .Values.networking.workerPort }}

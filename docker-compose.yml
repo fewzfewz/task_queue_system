@@ -26,8 +26,10 @@ services:
     command: ["./api"]
     ports:
       - "8080:8080"
+      - "127.0.0.1:9091:9091"
     environment:
       - PORT=8080
+      - METRICS_PORT=9091
       - REDIS_HOST=redis:6379
       - REDIS_PASSWORD=
       - REDIS_DB=0

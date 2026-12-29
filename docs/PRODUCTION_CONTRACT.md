@@ -12,7 +12,7 @@ production cluster meets them.
 | Authoritative job store | PostgreSQL with `STORE_BACKEND=postgres`, managed HA, and point-in-time recovery. Redis holds scheduling and queue state. `dual` is a migration mode, not the steady-state profile. |
 | Delivery guarantee | At-least-once execution for accepted, persisted jobs while the authoritative store and its recovery point remain available. An `ENQUEUE_UNCONFIRMED` response includes a saved job ID; the caller checks that ID instead of blindly resubmitting. No exactly-once execution or side-effect guarantee is offered. |
 | Duplicate behavior | A job may execute again after worker loss, timeout, retry, or recovery. Consumers must make side effects idempotent using the job ID or an application idempotency key. Tenant deduplication keys reduce duplicate submission only within their 24-hour window and do not prevent repeated execution. |
-| Retention | Finalized jobs remain in the active job store for 7 days (`ARCHIVE_AGE_DAYS=7`). PostgreSQL then moves them to `jobs_archive`. Archive and DLQ deletion are **not automated** today; the production owner must set and implement a legal retention limit before live use. Do not treat the 7-day active-store setting as a total deletion period. |
+| Retention | Finalized jobs remain in the active store for 7 days (`ARCHIVE_AGE_DAYS=7`), then PostgreSQL archives them. The scheduler deletes archived and DLQ rows older than 30 days (`RETENTION_DAYS=30`) in bounded batches. Qualify the deletion rate and confirm the chosen period meets legal requirements before live use. |
 | Capacity qualification | Demonstrate 1,000 accepted jobs/second sustained for 30 minutes, with a 2,000 jobs/second burst for 5 minutes and no unbounded outbox, queue, or DLQ growth. These are targets, not measured current capacity. |
 | Recovery objectives | Target RPO ≤ 5 minutes and RTO ≤ 60 minutes for loss of a data-store primary or a cluster. Backups, WAL/persistence settings, replication, and the full restore drill must demonstrate the targets. |
 
@@ -36,10 +36,12 @@ production cluster meets them.
 
 - Prove the capacity target on the selected production topology and capture
   latency, queue depth, outbox depth, worker utilization, and error rates.
+  Use [production capacity qualification](benchmarks/PRODUCTION_QUALIFICATION.md)
+  to capture the client load profile.
 - Configure off-cluster immutable backups and PostgreSQL WAL archiving, then
   demonstrate the RPO and RTO with a full restore and failover drill.
-- Implement and test archive and DLQ deletion against the approved retention
-  period. The current code only archives finalized PostgreSQL jobs.
+- Demonstrate that archive and DLQ deletion keeps pace with production traffic
+  and verify the 30-day retention period against legal requirements.
 
 See [managed data stores](MANAGED_DATASTORES.md) for wiring and
 [backup and recovery](RECOVERY.md) for the isolated restore drill.

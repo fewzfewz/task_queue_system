@@ -1,0 +1,36 @@
+# Production capacity qualification
+
+Run against an isolated staging cluster with the same managed PostgreSQL,
+managed Redis, worker count, resource limits, and network topology planned for
+production. Use a representative idempotent job handler with harmless side
+effects. The JSON payload file is a single `POST /jobs` request body; do not
+include a fixed `dedup_key`.
+
+The `cmd/capacity` tool submits at 1,000 jobs/second for 30 minutes and then
+2,000 jobs/second for 5 minutes. It records accepted requests, enqueue p95 and
+p99 latency, HTTP errors, worker busy ratio, queue depth, DLQ depth, and pending
+delivery outbox depth. It waits up to five minutes for the backlog to drain.
+Every phase must meet at least 99% of its target average rate with zero rejected
+requests, and the final queue, DLQ, and outbox depth must return to or below the
+initial values. Record database and broker CPU, memory, connection use, and
+duplicate executions separately with the report.
+
+Use an API key scoped to `jobs:write` and `jobs:read`. Expose the API port and internal metrics ports through access-controlled port
+forwards or an equivalent private monitoring connection. Supply a metrics URL
+for each worker replica so utilization covers the whole pool. Then run:
+
+```bash
+export TASK_QUEUE_API_KEY='from-secret-manager'
+go run ./cmd/capacity \
+  -base-url https://staging-queue.example.com \
+  -payload-file /secure/representative-job.json \
+  -scheduler-metrics-url http://127.0.0.1:18082/metrics \
+  -worker-metrics-urls http://127.0.0.1:18081/metrics,http://127.0.0.1:18083/metrics \
+  -output capacity-qualification.json
+```
+
+The short committed local benchmark in this directory is a regression
+reference, not proof of this profile. Keep the generated JSON, deployment
+digests and values, Prometheus snapshots, and the duplicate execution count
+with the release record. A passing client load profile cannot by itself prove
+data-store failover or handler side-effect safety.

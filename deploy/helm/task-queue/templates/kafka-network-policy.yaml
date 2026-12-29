@@ -1,0 +1,45 @@
+{{- if and .Values.kafka.enabled .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: task-queue-kafka-egress
+  namespace: {{ include "task-queue.namespace" . }}
+spec:
+  podSelector:
+    matchLabels:
+      app: task-queue-kafka-adapter
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        {{- range .Values.kafka.brokerCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: {{ .Values.kafka.brokerPort }} }
+    {{- range .Values.kafka.inbound }}
+    - to:
+        {{- range .apiEgressCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: {{ default 443 .apiEgressPort }} }
+    {{- end }}
+    {{- if .Values.kafka.outbound.enabled }}
+    - to:
+        {{- range .Values.networkPolicy.postgresCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: {{ .Values.networkPolicy.postgresPort }} }
+    {{- end }}
+{{- end }}

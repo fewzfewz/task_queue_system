@@ -3,6 +3,27 @@
 
 namespace: task-queue
 
+production:
+  enabled: false
+
+kafka:
+  enabled: false
+  image: ""
+  brokers: ""
+  brokerCIDRs: []
+  brokerPort: 9093
+  tlsEnabled: true
+  secretName: task-queue-kafka
+  sasl:
+    enabled: false
+    mechanism: scram-sha-512
+  # Each inbound entry needs name, topic, dlqTopic, groupID, apiURL,
+  # apiEgressCIDRs, apiEgressPort, and tenantKeySecret.
+  inbound: []
+  outbound:
+    enabled: false
+    topic: ""
+
 global:
   imageRegistry: ""
   imagePullSecrets: []
@@ -21,6 +42,7 @@ serviceAccount:
 
 networking:
   apiPort: 8080
+  apiMetricsPort: 9091
   workerPort: 8081
   schedulerPort: 8082
   redisPort: 6379
@@ -87,6 +109,9 @@ env:
   WORKER_POOL_SIZE: "50"
   DRAIN_TIMEOUT: "60"
   TENANT_RATE_LIMIT: "0"
+  TRUSTED_PROXY_CIDRS: ""
+  ARCHIVE_AGE_DAYS: "7"
+  RETENTION_DAYS: "30"
   SLA_TARGET_SECONDS: "5"
   OTEL_EXPORTER_OTLP_ENDPOINT: ""
   HTTP_ALLOWED_HOSTS: ""

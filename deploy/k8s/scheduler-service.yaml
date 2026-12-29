@@ -12,5 +12,5 @@ spec:
   ports:
     - port: 8082
       targetPort: 8082
-      name: http
+      name: metrics
   type: ClusterIP

@@ -1,12 +1,15 @@
 # Production Deployment Runbook
 
 This document is the end-to-end runbook for deploying the task queue system to a
-Kubernetes cluster with Redis and PostgreSQL. Every step is a copy-pasteable
-command. The system is the four Go binaries in this repository:
+Kubernetes cluster with Redis and PostgreSQL. The raw manifests described below
+use single-node data stores for evaluation. The selected production path is the
+[Helm managed-store profile](docs/MANAGED_DATASTORES.md#selected-production-profile),
+which requires external managed PostgreSQL and Redis. The core system includes
+these Go binaries:
 
 | Binary            | Role                                             | Port | Health endpoints                     |
 | ----------------- | ------------------------------------------------ | ---- | ------------------------------------ |
-| `cmd/api`         | HTTP API, Operator UI, Client Portal UI, SSE stream, DLQ admin | 8080 | `/healthz`, `/readyz`, `/metrics`    |
+| `cmd/api`         | HTTP API, Operator UI, Client Portal UI, SSE stream, DLQ admin | 8080, 9091 | `/healthz`, `/readyz` on 8080; private `/metrics` on 9091 |
 | `cmd/worker`      | Executes jobs (email/image plugins), webhooks    | 8081 | `/healthz`, `/readyz`, `/metrics`, `/healthz/shutdown` |
 | `cmd/scheduler`   | Orphan/in-flight reclaim loop, health            | 8082 | `/healthz`, `/readyz`, `/metrics`    |
 | `cmd/cli`         | Maintenance CLI: `migrate-schema`, `migrate-jobs`, `migrate-down-schema` | - | - |
@@ -599,7 +602,7 @@ kubectl -n task-queue port-forward svc/task-queue-worker 8081:8081 &
 PF_PID2=$!
 kubectl -n task-queue port-forward svc/task-queue-scheduler 8082:8082 &
 PF_PID3=$!
-curl -sf http://localhost:8080/metrics | grep -m1 task_queue_api_request_total
+curl -sf http://localhost:9091/metrics | grep -m1 task_queue_api_request_total
 curl -sf http://localhost:8081/metrics | grep -m1 task_queue_length
 curl -sf http://localhost:8082/metrics | grep -m1 go_goroutines
 ```
