@@ -151,6 +151,10 @@ class TaskQueueClient:
         """
         return self._request("POST", f"/jobs/{urllib.parse.quote(job_id)}/resume")
 
+    def update_schedule(self, job_id: str, cron_expr: str) -> Dict[str, Any]:
+        """Change the cron expression of a recurring job template."""
+        return self._request("PATCH", f"/jobs/{urllib.parse.quote(job_id)}/schedule", data={"cron_expr": cron_expr})
+
 
 # Convenient alias for 3-line import usage
 Client = TaskQueueClient

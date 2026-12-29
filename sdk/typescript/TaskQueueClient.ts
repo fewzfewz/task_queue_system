@@ -228,4 +228,8 @@ export class TaskQueueClient {
     public resume(jobId: string): Promise<ActionResponse> {
         return this.request<ActionResponse>('POST', `/jobs/${encodeURIComponent(jobId)}/resume`);
     }
+
+    public updateSchedule(jobId: string, cronExpr: string): Promise<JobResponse> {
+        return this.request<JobResponse>('PATCH', `/jobs/${encodeURIComponent(jobId)}/schedule`, { cron_expr: cronExpr });
+    }
 }

@@ -752,6 +752,31 @@ func (s *JobService) ResumeJob(ctx context.Context, jobID string) error {
 	return s.store.Save(ctx, job)
 }
 
+// UpdateRecurringSchedule changes a recurring template's cron expression and
+// computes its next run from the update time.
+func (s *JobService) UpdateRecurringSchedule(ctx context.Context, jobID, cronExpr string) (*jobs.Job, error) {
+	parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+	schedule, err := parser.Parse(cronExpr)
+	if cronExpr == "" || err != nil {
+		return nil, apperr.NewInvalidArgument("invalid cron_expr")
+	}
+	job, err := s.store.GetByID(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+	if job.Status != jobs.StatusRecurring {
+		return nil, apperr.NewInvalidArgument("job is not a recurring template")
+	}
+	now := time.Now().UTC()
+	job.CronExpr = cronExpr
+	job.RunAt = schedule.Next(now)
+	job.UpdatedAt = now
+	if err := s.store.Save(ctx, job); err != nil {
+		return nil, apperr.NewInternal("failed to update recurring schedule", err)
+	}
+	return job, nil
+}
+
 // CancelJob marks a job as cancelled and removes it from the processing queue.
 func (s *JobService) CancelJob(ctx context.Context, jobID string) error {
 	if err := s.store.UpdateStatus(ctx, jobID, jobs.StatusCancelled, ""); err != nil {

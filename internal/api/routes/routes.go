@@ -145,6 +145,7 @@ func NewRouter(q queue.Queue, store models.Store, logger *slog.Logger, cfg *conf
 	clientWrite("POST /jobs/{id}/cancel", middleware.ScopeJobsControl, h.CancelJob)
 	clientWrite("POST /jobs/{id}/pause", middleware.ScopeJobsControl, h.PauseJob)
 	clientWrite("POST /jobs/{id}/resume", middleware.ScopeJobsControl, h.ResumeJob)
+	clientWrite("PATCH /jobs/{id}/schedule", middleware.ScopeJobsControl, h.UpdateRecurringSchedule)
 	clientWrite("POST /api/v1/dlq/{id}/replay", middleware.ScopeJobsControl, h.ReplayFailedJob)
 	clientWrite("DELETE /api/v1/dlq/{id}", middleware.ScopeJobsControl, h.DeleteFailedJob)
 

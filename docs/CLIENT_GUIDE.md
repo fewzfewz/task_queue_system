@@ -78,6 +78,12 @@ curl -X POST http://localhost:8080/jobs/JOB_ID/cancel -H 'X-API-Key: YOUR_TENANT
 
 The job response includes `status`, `progress`, and, when available, `result`, `processed_by`, and `error_history`. A completed job can be queried for its result. Cancellation signals a running worker; an external handler must handle cancellation of its own side effects as appropriate.
 
+For a recurring job template, use `POST /jobs/{id}/pause` and
+`POST /jobs/{id}/resume` to control future instances. To change its schedule,
+send `PATCH /jobs/{id}/schedule` with a body such as
+`{"cron_expr":"*/5 * * * *"}`. The response includes the updated next `run_at`.
+The API requires the `jobs:control` scope and rejects updates to ordinary jobs.
+
 ## Submit a batch
 
 ```bash

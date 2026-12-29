@@ -8,6 +8,11 @@ The release module path is `github.com/fewzfewz/task_queue_system/pkg/tq`.
 After its first tagged release, install with
 `go get github.com/fewzfewz/task_queue_system/pkg/tq@v0.1.0`.
 
+Set `DedupMode: "return_existing"` with `DedupKey` to return the original job
+on a repeated single submission. Use `ClientRef` and `DependsOnRefs` for batch
+dependency graphs. `UpdateSchedule(ctx, jobID, cronExpr)` changes a recurring
+template's next run.
+
 ## Usage Example
 
 ```go

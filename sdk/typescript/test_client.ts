@@ -57,6 +57,9 @@ test('TaskQueueClient test suite', async (t) => {
             } else if (req.method === 'POST' && req.url?.includes('/cancel')) {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ status: 'cancelled' }));
+            } else if (req.method === 'PATCH' && req.url?.endsWith('/schedule')) {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ id: 'ts-job-123', type: 'email', status: 'recurring', priority: 'medium', cron_expr: data.cron_expr }));
             } else {
                 res.writeHead(404);
                 res.end();
@@ -93,6 +96,13 @@ test('TaskQueueClient test suite', async (t) => {
         const batch = requestsLog[requestsLog.length - 1].data.jobs;
         assert.strictEqual(batch[0].client_ref, 'root');
         assert.deepStrictEqual(batch[1].depends_on_refs, ['root']);
+    });
+
+    await t.test('updates recurring schedule', async () => {
+        const client = new TaskQueueClient({ baseURL, apiKey: 'ts-api-key' });
+        const updated = await client.updateSchedule('ts-job-123', '*/5 * * * *');
+        assert.strictEqual(updated.status, 'recurring');
+        assert.strictEqual(requestsLog[requestsLog.length - 1].data.cron_expr, '*/5 * * * *');
     });
 
     await t.test('submitBatch submits array of jobs', async () => {

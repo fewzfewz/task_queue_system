@@ -74,6 +74,15 @@ class MockTaskQueueServer(BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
 
+    def do_PATCH(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        data = json.loads(body) if body else {}
+        self.requests_log.append({"method": "PATCH", "path": self.path, "data": data})
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({"id": "mock-job-123", "status": "recurring", "cron_expr": data.get("cron_expr")}).encode("utf-8"))
+
     def do_GET(self):
         api_key = self.headers.get("X-API-Key", "")
         self.requests_log.append({"method": "GET", "path": self.path, "api_key": api_key})
@@ -171,6 +180,12 @@ class TestTaskQueueClient(unittest.TestCase):
 
         cancel_res = client.cancel("mock-job-123")
         self.assertEqual(cancel_res["status"], "cancelled")
+
+    def test_update_schedule(self):
+        client = taskqueue.Client(self.base_url, api_key="test-key")
+        updated = client.update_schedule("mock-job-123", "*/5 * * * *")
+        self.assertEqual(updated["cron_expr"], "*/5 * * * *")
+        self.assertEqual(MockTaskQueueServer.requests_log[-1]["method"], "PATCH")
 
     def test_external_worker_registration(self):
         worker = taskqueue.TaskQueueWorker(port=5050, dispatch_token="private-token")

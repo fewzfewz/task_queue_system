@@ -888,6 +888,34 @@ func (h *JobHandler) ResumeJob(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, http.StatusOK, map[string]string{"status": "resumed", "job_id": jobID})
 }
 
+// UpdateRecurringSchedule handles PATCH /jobs/{id}/schedule.
+// @Summary Update a recurring job schedule
+// @Tags jobs
+// @Accept json
+// @Produce json
+// @Param id path string true "Job ID"
+// @Param request body object true "New cron expression"
+// @Success 200 {object} dto.JobResponse
+// @Router /jobs/{id}/schedule [patch]
+func (h *JobHandler) UpdateRecurringSchedule(w http.ResponseWriter, r *http.Request) {
+	jobID := r.PathValue("id")
+	if _, ok := h.loadJobForTenant(w, r, jobID); !ok {
+		return
+	}
+	var req struct {
+		CronExpr string `json:"cron_expr"`
+	}
+	if err := h.readJSON(w, r, &req); err != nil {
+		return
+	}
+	job, err := h.service.UpdateRecurringSchedule(r.Context(), jobID, req.CronExpr)
+	if err != nil {
+		h.writeAppError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, dto.FromJob(job))
+}
+
 // JobEventsSSE handles GET /events — SSE stream of job status changes.
 //
 // @Summary      Stream job events (SSE)

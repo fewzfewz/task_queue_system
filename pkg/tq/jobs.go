@@ -94,6 +94,15 @@ func (c *Client) Pause(ctx context.Context, jobID string) error {
 	return c.doReq(ctx, "POST", "/jobs/"+url.PathEscape(jobID)+"/pause", nil, nil)
 }
 
+// UpdateSchedule changes the cron expression of a recurring job template.
+func (c *Client) UpdateSchedule(ctx context.Context, jobID, cronExpr string) (*Job, error) {
+	var out Job
+	if err := c.doReq(ctx, "PATCH", "/jobs/"+url.PathEscape(jobID)+"/schedule", map[string]string{"cron_expr": cronExpr}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // Resume allows a previously paused job to be executed.
 func (c *Client) Resume(ctx context.Context, jobID string) error {
 	return c.doReq(ctx, "POST", "/jobs/"+url.PathEscape(jobID)+"/resume", nil, nil)

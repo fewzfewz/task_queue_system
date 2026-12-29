@@ -339,6 +339,30 @@ func TestCreateJobBatch_PreservesSchedulingAndTTL(t *testing.T) {
 	}
 }
 
+func TestUpdateRecurringSchedule_TenantAccess(t *testing.T) {
+	h, store := newTestHandler()
+	template := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+	template.Status = jobs.StatusRecurring
+	template.CronExpr = "0 * * * *"
+	if err := store.Save(context.Background(), template); err != nil {
+		t.Fatal(err)
+	}
+	request := func(tenant string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPatch, "/jobs/"+template.ID+"/schedule", bytes.NewBufferString(`{"cron_expr":"*/5 * * * *"}`))
+		req.SetPathValue("id", template.ID)
+		req = req.WithContext(context.WithValue(req.Context(), middleware.ContextKeyTenantID, tenant))
+		rec := httptest.NewRecorder()
+		h.UpdateRecurringSchedule(rec, req)
+		return rec
+	}
+	if rec := request("tenant-b"); rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-tenant schedule update returned %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := request("tenant-a"); rec.Code != http.StatusOK {
+		t.Fatalf("owner schedule update returned %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCreateJob_MissingType(t *testing.T) {
 	h, _ := newTestHandler()
 

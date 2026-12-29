@@ -31,6 +31,7 @@ Methods available on `taskqueue.Client`:
 - `get_status(job_id)`
 - `list_jobs(status, job_type, limit, page, label_key, label_value)`
 - `pause(job_id)` / `resume(job_id)` / `cancel(job_id)`
+- `update_schedule(job_id, cron_expr)` for a recurring template
 
 ### TypeScript Client
 
@@ -48,6 +49,7 @@ Methods available on `TaskQueueClient`:
 - `getStatus(jobId)`
 - `listJobs(filter)`
 - `pause(jobId)` / `resume(jobId)` / `cancel(jobId)`
+- `updateSchedule(jobId, cronExpr)` for a recurring template
 
 Batch responses contain `total`, `processed`, `successful` (`index`, `job`),
 and optional `failed` (`index`, `job_id`, `error`). Check both arrays; HTTP

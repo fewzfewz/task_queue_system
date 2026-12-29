@@ -782,3 +782,33 @@ func TestJobService_CreateJobBatch_TenantIsolation(t *testing.T) {
 		t.Fatalf("expected unknown batch reference to be rejected, got %v", err)
 	}
 }
+
+func TestUpdateRecurringSchedule(t *testing.T) {
+	ctx := context.Background()
+	store := models.NewInMemoryStore()
+	svc := newService(&mockQueue{}, store)
+	template := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
+	template.Status = jobs.StatusRecurring
+	template.CronExpr = "0 * * * *"
+	if err := store.Save(ctx, template); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := svc.UpdateRecurringSchedule(ctx, template.ID, "*/5 * * * *")
+	if err != nil || updated.CronExpr != "*/5 * * * *" || !updated.RunAt.After(time.Now().UTC()) {
+		t.Fatalf("schedule not updated: job=%+v err=%v", updated, err)
+	}
+	stored, err := store.GetByID(ctx, template.ID)
+	if err != nil || stored.CronExpr != updated.CronExpr || !stored.RunAt.Equal(updated.RunAt) {
+		t.Fatalf("schedule not persisted: job=%+v err=%v", stored, err)
+	}
+	if _, err := svc.UpdateRecurringSchedule(ctx, template.ID, "not cron"); !errors.IsCode(err, errors.CodeInvalidArgument) {
+		t.Fatalf("invalid cron accepted: %v", err)
+	}
+	template.Status = jobs.StatusPending
+	if err := store.Save(ctx, template); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateRecurringSchedule(ctx, template.ID, "*/5 * * * *"); !errors.IsCode(err, errors.CodeInvalidArgument) {
+		t.Fatalf("nonrecurring job accepted: %v", err)
+	}
+}
