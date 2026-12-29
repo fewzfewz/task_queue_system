@@ -18,13 +18,14 @@ import (
 )
 
 type mockMaintenanceExecutor struct {
-	mu           sync.Mutex
-	promoteCalls int
-	reclaimCalls int
-	deferCalls   int
-	recurCalls   int
-	archiveCalls int
-	onPromote    func()
+	mu             sync.Mutex
+	promoteCalls   int
+	reclaimCalls   int
+	deferCalls     int
+	recurCalls     int
+	archiveCalls   int
+	reconcileCalls int
+	onPromote      func()
 }
 
 func (m *mockMaintenanceExecutor) PromoteScheduledJobs(ctx context.Context) (int, error) {
@@ -63,6 +64,36 @@ func (m *mockMaintenanceExecutor) ArchiveOldJobs(ctx context.Context, age time.D
 	defer m.mu.Unlock()
 	m.archiveCalls++
 	return 1, nil
+}
+
+func (m *mockMaintenanceExecutor) ReconcilePendingDeliveries(context.Context) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reconcileCalls++
+	return 0, nil
+}
+
+func TestPendingDeliveryReconciliationRunsEachTick(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	elector := NewLeaderElector(LeaderElectorConfig{
+		Client: rdb, LeaderKey: "test:reconcile:leader", InstanceID: "node-1",
+		LeaseTTL: 2 * time.Second, RenewInterval: 200 * time.Millisecond, Logger: discardLogger(),
+	})
+	elector.Start(ctx)
+	defer elector.Release(context.Background())
+	exec := &mockMaintenanceExecutor{}
+	for i := 0; i < 2; i++ {
+		if _, executed := runMaintenanceTick(ctx, exec, elector, &config.Config{}, discardLogger(), i); !executed {
+			t.Fatal("leader skipped maintenance tick")
+		}
+	}
+	if exec.reconcileCalls != 2 {
+		t.Fatalf("reconciled on %d ticks, want 2", exec.reconcileCalls)
+	}
 }
 
 func discardLogger() *slog.Logger {

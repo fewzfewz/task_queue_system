@@ -107,3 +107,15 @@ func BenchmarkEnqueueParallel(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkQueueSize(b *testing.B) {
+	mr, q, ctx := newBenchmarkQueue(b)
+	defer mr.Close()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := q.Size(ctx); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

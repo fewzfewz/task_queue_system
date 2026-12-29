@@ -34,3 +34,11 @@ reference, not proof of this profile. Keep the generated JSON, deployment
 digests and values, Prometheus snapshots, and the duplicate execution count
 with the release record. A passing client load profile cannot by itself prove
 data-store failover or handler side-effect safety.
+
+The queue admission check reads nine partition lengths in a single Redis
+pipeline. Idle workers back off to a 250 ms poll interval, which lowers idle
+Redis traffic but can add up to roughly 250 ms before a newly submitted job is
+noticed when all workers are idle. Measure both idle Redis command rate and
+enqueue-to-start latency under this profile. The scheduler checks pending
+PostgreSQL delivery intents every 1.5 seconds, with a bounded batch per pass;
+measure recovery of a large backlog after an injected queue outage.

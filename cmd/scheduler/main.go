@@ -370,7 +370,8 @@ func runMaintenanceTick(ctx context.Context, exec MaintenanceExecutor, elector *
 		return tickCount, true
 	}
 
-	// 5. Job Archiving (run every ~1 hour / 2400 ticks)
+	// Promote dependency jobs less often; recover pending delivery intents on
+	// every tick so an outage backlog does not wait 30 seconds per batch.
 	tickCount++
 	if tickCount%20 == 0 {
 		if promoter, ok := exec.(interface {
@@ -380,15 +381,15 @@ func runMaintenanceTick(ctx context.Context, exec MaintenanceExecutor, elector *
 				log.Error("dependent job promotion failed", "error", err)
 			}
 		}
-		if reconciler, ok := exec.(interface {
-			ReconcilePendingDeliveries(context.Context) (int, error)
-		}); ok {
-			checked, err := reconciler.ReconcilePendingDeliveries(ctx)
-			if err != nil {
-				log.Error("pending delivery reconciliation failed", "error", err)
-			} else if checked > 0 {
-				log.Info("pending deliveries checked", "count", checked)
-			}
+	}
+	if reconciler, ok := exec.(interface {
+		ReconcilePendingDeliveries(context.Context) (int, error)
+	}); ok {
+		checked, err := reconciler.ReconcilePendingDeliveries(ctx)
+		if err != nil {
+			log.Error("pending delivery reconciliation failed", "error", err)
+		} else if checked > 0 {
+			log.Info("pending deliveries checked", "count", checked)
 		}
 	}
 	archiveInterval := 2400

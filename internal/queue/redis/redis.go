@@ -408,16 +408,26 @@ func (q *RedisQueue) Size(ctx context.Context) (int64, error) {
 		numPartitions = 1
 	}
 
-	var total int64
-	for i := 1; i <= numPartitions; i++ {
-		for _, base := range []string{q.qHigh, q.qMedium, q.qLow} {
-			key := fmt.Sprintf("%s:%d", base, i)
-			n, err := q.client.LLen(ctx, key).Result()
-			if err != nil {
-				return 0, fmt.Errorf("queue: LLen failed for %s: %w", key, err)
+	commands := make([]*redis.IntCmd, 0, numPartitions*3)
+	_, err := q.client.Pipelined(ctx, func(pipe redis.Pipeliner) error {
+		for i := 1; i <= numPartitions; i++ {
+			for _, base := range []string{q.qHigh, q.qMedium, q.qLow} {
+				key := fmt.Sprintf("%s:%d", base, i)
+				commands = append(commands, pipe.LLen(ctx, key))
 			}
-			total += n
 		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("queue: failed to read partition lengths: %w", err)
+	}
+	var total int64
+	for _, command := range commands {
+		n, err := command.Result()
+		if err != nil {
+			return 0, fmt.Errorf("queue: failed to read partition length: %w", err)
+		}
+		total += n
 	}
 	return total, nil
 }
@@ -436,8 +446,8 @@ func (q *RedisQueue) Dequeue(ctx context.Context) (*jobs.Job, error) {
 	}
 
 	deadline := time.Now().Add(timeout)
-	pollInterval := 5 * time.Millisecond
-	maxPollInterval := 50 * time.Millisecond
+	pollInterval := 10 * time.Millisecond
+	maxPollInterval := 250 * time.Millisecond
 
 	for {
 		if ctx.Err() != nil {
