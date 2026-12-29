@@ -1,0 +1,95 @@
+{
+  "started_at": "2026-12-29T15:10:15.997840008Z",
+  "finished_at": "2026-12-29T15:11:16.355165104Z",
+  "sustained": {
+    "target_jobs_per_second": 50,
+    "target_duration": "30s",
+    "planned": 1500,
+    "accepted": 1500,
+    "errors": 0,
+    "elapsed_seconds": 30.012289539,
+    "accepted_per_second": 49.97952582227352,
+    "enqueue_p95_ms": 166.281,
+    "enqueue_p99_ms": 228.823,
+    "passed": true
+  },
+  "burst": {
+    "target_jobs_per_second": 80,
+    "target_duration": "20s",
+    "planned": 1600,
+    "accepted": 1600,
+    "errors": 0,
+    "elapsed_seconds": 20.022526108,
+    "accepted_per_second": 79.90999693893369,
+    "enqueue_p95_ms": 75.693,
+    "enqueue_p99_ms": 153.247,
+    "passed": true
+  },
+  "samples": [
+    {
+      "at": "2026-12-29T15:10:16.273289855Z",
+      "pending": 0,
+      "dlq": 0,
+      "outbox": 0,
+      "worker_busy_ratio": 0
+    },
+    {
+      "at": "2026-12-29T15:10:26.306574849Z",
+      "pending": 75,
+      "dlq": 0,
+      "outbox": 0,
+      "worker_busy_ratio": 0
+    },
+    {
+      "at": "2026-12-29T15:10:36.303316712Z",
+      "pending": 113,
+      "dlq": 0,
+      "outbox": 0,
+      "worker_busy_ratio": 0.75
+    },
+    {
+      "at": "2026-12-29T15:10:46.30510508Z",
+      "pending": 150,
+      "dlq": 0,
+      "outbox": 0,
+      "worker_busy_ratio": 1
+    },
+    {
+      "at": "2026-12-29T15:10:56.357336544Z",
+      "pending": 61,
+      "dlq": 0,
+      "outbox": 1,
+      "worker_busy_ratio": 1
+    },
+    {
+      "at": "2026-12-29T15:11:06.322989886Z",
+      "pending": 1,
+      "dlq": 0,
+      "outbox": 0,
+      "worker_busy_ratio": 1
+    },
+    {
+      "at": "2026-12-29T15:11:06.340663134Z",
+      "pending": 1,
+      "dlq": 0,
+      "outbox": 0,
+      "worker_busy_ratio": 1
+    },
+    {
+      "at": "2026-12-29T15:11:16.317080128Z",
+      "pending": 0,
+      "dlq": 0,
+      "outbox": 0,
+      "worker_busy_ratio": 0
+    },
+    {
+      "at": "2026-12-29T15:11:16.355152783Z",
+      "pending": 0,
+      "dlq": 0,
+      "outbox": 0,
+      "worker_busy_ratio": 0
+    }
+  ],
+  "backlog_drained": true,
+  "qualified": true
+}

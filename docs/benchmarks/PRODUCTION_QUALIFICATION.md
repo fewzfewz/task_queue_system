@@ -35,6 +35,11 @@ digests and values, Prometheus snapshots, and the duplicate execution count
 with the release record. A passing client load profile cannot by itself prove
 data-store failover or handler side-effect safety.
 
+The [local PostgreSQL and Redis capacity smoke](local-smoke-2026-12-29.md)
+verifies the load tool and backlog drain at 50/s sustained and 80/s burst on a
+single laptop. Use `bash scripts/bench/local-capacity-smoke.sh` to repeat it.
+It does not close this staging qualification gate.
+
 The queue admission check reads nine partition lengths in a single Redis
 pipeline. Idle workers back off to a 250 ms poll interval, which lowers idle
 Redis traffic but can add up to roughly 250 ms before a newly submitted job is
