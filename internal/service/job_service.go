@@ -371,6 +371,9 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 		}
 	}
 	if err := outbox.SaveBatchWithDelivery(ctx, batch, deliveryIDs); err != nil {
+		if strings.Contains(err.Error(), "duplicate key") || strings.Contains(err.Error(), "idx_jobs_dedup_key_unique") {
+			return nil, apperr.NewConflict("job with this dedup_key already exists concurrently")
+		}
 		return nil, apperr.NewInternal("failed to persist job batch", err)
 	}
 
@@ -415,7 +418,7 @@ func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[
 		maxRetries = defaultMaxRetries
 	}
 
-	// ── Exactly-Once Dedup Check ────────────────────────────────────────────
+	// Reject duplicate submissions; workers may still execute a job again.
 	if dedupKey != "" {
 		taken, err := s.store.IsDedupKeyTaken(ctx, dedupKey, tenantID)
 		if err != nil {

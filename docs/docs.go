@@ -1164,7 +1164,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "dedup_key": {
-                    "description": "DedupKey is an optional idempotency key for exactly-once deduplication.",
+                    "description": "DedupKey is an optional tenant-scoped duplicate submission key.",
                     "type": "string"
                 },
                 "dependencies": {

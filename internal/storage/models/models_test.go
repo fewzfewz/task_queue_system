@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -285,13 +286,18 @@ func TestRedisStore_IsDedupKeyTaken(t *testing.T) {
 		dedupKey := "order-123"
 		tenant := "tenant-a"
 
-		// 1. First submission: must not be taken (claims key)
+		// A precheck must not claim the key before the job is saved.
 		taken, err := store.IsDedupKeyTaken(ctx, dedupKey, tenant)
 		if err != nil {
 			t.Fatalf("first submission failed: %v", err)
 		}
 		if taken {
 			t.Fatalf("expected first submission to be accepted (taken=false), got taken=true")
+		}
+		job := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, tenant)
+		job.DedupKey = dedupKey
+		if err := store.SaveWithDelivery(ctx, job, true); err != nil {
+			t.Fatal(err)
 		}
 
 		// 2. Second submission: must be taken (rejected duplicate)
@@ -311,6 +317,11 @@ func TestRedisStore_IsDedupKeyTaken(t *testing.T) {
 		taken, err := store.IsDedupKeyTaken(ctx, dedupKey, tenant)
 		if err != nil || taken {
 			t.Fatalf("initial submission failed: taken=%v, err=%v", taken, err)
+		}
+		job := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, tenant)
+		job.DedupKey = dedupKey
+		if err := store.SaveWithDelivery(ctx, job, true); err != nil {
+			t.Fatal(err)
 		}
 
 		// Verify TTL is configured (within ~24 hours)
@@ -351,6 +362,14 @@ func TestRedisStore_IsDedupKeyTaken(t *testing.T) {
 			t.Fatalf("key-alpha for tenant-y failed: taken=%v, err=%v", takenOtherTenant, err)
 		}
 
+		// Saving each job claims its tenant-scoped key.
+		for _, pair := range []struct{ tenant, key string }{{"tenant-x", "key-alpha"}, {"tenant-x", "key-beta"}, {"tenant-y", "key-alpha"}} {
+			job := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, pair.tenant)
+			job.DedupKey = pair.key
+			if err := store.SaveWithDelivery(ctx, job, true); err != nil {
+				t.Fatal(err)
+			}
+		}
 		// Verify repeated submissions for each are rejected
 		takenAlphaRepeat, _ := store.IsDedupKeyTaken(ctx, "key-alpha", "tenant-x")
 		if !takenAlphaRepeat {
@@ -383,15 +402,15 @@ func TestRedisStore_IsDedupKeyTaken(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-start
-				taken, err := store.IsDedupKeyTaken(ctx, dedupKey, tenant)
-				if err != nil {
-					atomic.AddInt64(&errCount, 1)
-					return
-				}
-				if !taken {
+				job := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, tenant)
+				job.DedupKey = dedupKey
+				err := store.SaveWithDelivery(ctx, job, true)
+				if err == nil {
 					atomic.AddInt64(&successCount, 1)
-				} else {
+				} else if strings.Contains(err.Error(), "duplicate key") {
 					atomic.AddInt64(&duplicateCount, 1)
+				} else {
+					atomic.AddInt64(&errCount, 1)
 				}
 			}()
 		}
@@ -407,6 +426,22 @@ func TestRedisStore_IsDedupKeyTaken(t *testing.T) {
 		}
 		if duplicateCount != concurrency-1 {
 			t.Fatalf("expected %d duplicates rejected, got %d", concurrency-1, duplicateCount)
+		}
+	})
+
+	t.Run("Rejected batch leaves no partial jobs or dedup claims", func(t *testing.T) {
+		first := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-batch")
+		first.DedupKey = "same"
+		second := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-batch")
+		second.DedupKey = "same"
+		if err := store.SaveBatchWithDelivery(ctx, []*jobs.Job{first, second}, nil); err == nil {
+			t.Fatal("expected duplicate batch to fail")
+		}
+		if taken, err := store.IsDedupKeyTaken(ctx, "same", "tenant-batch"); err != nil || taken {
+			t.Fatalf("rejected batch claimed dedup key: taken=%v err=%v", taken, err)
+		}
+		if _, err := store.GetByID(ctx, first.ID); err == nil {
+			t.Fatal("rejected batch saved first member")
 		}
 	})
 

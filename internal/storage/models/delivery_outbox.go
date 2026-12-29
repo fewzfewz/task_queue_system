@@ -16,6 +16,43 @@ const deliveryOutboxKey = "task_queue:delivery_outbox"
 const deliveryBackfillCursorKey = "task_queue:delivery_outbox:backfill_cursor"
 const deliveryBackfillDoneKey = "task_queue:delivery_outbox:backfill_done"
 
+// Check all dedup keys first, then claim them and save jobs and delivery
+// intents in one Redis operation. A rejected batch claims no keys.
+var saveRedisBatchScript = redis.NewScript(`
+    local count = tonumber(ARGV[1])
+    local seen = {}
+    for i = 0, count - 1 do
+        local offset = 2 + i * 6
+        local dedup = ARGV[offset + 5]
+        if dedup ~= '' then
+            if seen[dedup] or redis.call('EXISTS', dedup) == 1 then
+                return 0
+            end
+            seen[dedup] = true
+        end
+    end
+    for i = 0, count - 1 do
+        local offset = 2 + i * 6
+        local id = ARGV[offset]
+        local payload = ARGV[offset + 1]
+        local depth_field = ARGV[offset + 2]
+        local pending = ARGV[offset + 3]
+        local deliver = ARGV[offset + 4]
+        local dedup = ARGV[offset + 5]
+        if dedup ~= '' then
+            redis.call('SET', dedup, id, 'EX', ARGV[3 + count * 6])
+        end
+        redis.call('HSET', KEYS[1], id, payload)
+        if pending == '1' then
+            redis.call('HINCRBY', KEYS[2], depth_field, 1)
+        end
+        if deliver == '1' then
+            redis.call('ZADD', KEYS[3], ARGV[2 + count * 6], id)
+        end
+    end
+    return 1
+`)
+
 var (
 	_ DeliveryOutbox = (*InMemoryStore)(nil)
 	_ DeliveryOutbox = (*RedisStore)(nil)
@@ -111,18 +148,32 @@ func (s *RedisStore) SaveBatchWithDelivery(ctx context.Context, batch []*jobs.Jo
 			return err
 		}
 	}
-	pipe := s.client.TxPipeline()
+	args := make([]interface{}, 0, len(batch)*6+3)
+	args = append(args, len(batch))
 	for i, job := range batch {
-		pipe.HSet(ctx, jobStoreKey, job.ID, encoded[i])
+		pending := "0"
 		if job.Status == jobs.StatusPending {
-			pipe.HIncrBy(ctx, queueLengthsKey, job.Type+"\x00"+job.TenantID, 1)
+			pending = "1"
 		}
+		deliver := "0"
 		if deliveryIDs[job.ID] {
-			pipe.ZAdd(ctx, deliveryOutboxKey, redis.Z{Score: float64(time.Now().Unix()), Member: job.ID})
+			deliver = "1"
 		}
+		dedup := ""
+		if job.DedupKey != "" {
+			dedup = fmt.Sprintf("dedup:%s:%s", job.TenantID, job.DedupKey)
+		}
+		args = append(args, job.ID, encoded[i], job.Type+"\x00"+job.TenantID, pending, deliver, dedup)
 	}
-	_, err := pipe.Exec(ctx)
-	return err
+	args = append(args, time.Now().Unix(), int(dedupKeyTTL/time.Second))
+	result, err := saveRedisBatchScript.Run(ctx, s.client, []string{jobStoreKey, queueLengthsKey, deliveryOutboxKey}, args...).Int()
+	if err != nil {
+		return err
+	}
+	if result == 0 {
+		return fmt.Errorf("duplicate key: dedup_key already exists")
+	}
+	return nil
 }
 
 func (s *RedisStore) ListPendingDeliveries(ctx context.Context, before time.Time, limit int) ([]string, error) {

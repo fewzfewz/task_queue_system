@@ -106,7 +106,7 @@ type Store interface {
 	DeleteJob(ctx context.Context, jobID string) error
 	DeleteJobsBefore(ctx context.Context, tenantID, status, jobType string, before time.Time) (int64, error)
 
-	// IsDedupKeyTaken returns true if the given dedup_key already exists (exactly-once guard).
+	// IsDedupKeyTaken checks for an existing tenant key without claiming it.
 	IsDedupKeyTaken(ctx context.Context, dedupKey string, tenantID string) (bool, error)
 
 	// GetByIDs returns multiple jobs by their IDs (for DAG dependency checks).
@@ -978,16 +978,12 @@ func (s *RedisStore) IsDedupKeyTaken(ctx context.Context, dedupKey, tenantID str
 	if dedupKey == "" {
 		return false, nil
 	}
-	// Use a Redis string key with TTL for dedup keys.
 	key := fmt.Sprintf("dedup:%s:%s", tenantID, dedupKey)
-	// SETNX returns true if the key was set (i.e. did not exist previously).
-	// If set == true, the key was available and has now been claimed, so it was NOT taken.
-	// If set == false, the key already existed, so it IS taken (duplicate).
-	set, err := s.client.SetNX(ctx, key, "1", dedupKeyTTL).Result()
+	count, err := s.client.Exists(ctx, key).Result()
 	if err != nil {
-		return false, fmt.Errorf("redis_store: SetNX failed for dedup key %s: %w", key, err)
+		return false, fmt.Errorf("redis_store: dedup key lookup failed: %w", err)
 	}
-	return !set, nil
+	return count > 0, nil
 }
 
 func (s *RedisStore) GetByIDs(ctx context.Context, ids []string) ([]*jobs.Job, error) {

@@ -119,7 +119,7 @@ func (r *CreateJobRequest) Validate() error {
 		}
 	}
 
-	// ── Exactly-Once DedupKey Validation ───────────────────────────────────
+	// Deduplication applies to submission, not execution.
 	// (No format validation — the store checks for collisions at creation time.)
 
 	// ── Timestamp Validation ───────────────────────────────────────────────
