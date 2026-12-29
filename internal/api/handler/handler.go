@@ -177,8 +177,13 @@ func (h *JobHandler) CreateJob(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	job, err := h.service.CreateJob(r.Context(), req.Type, req.Payload, req.Labels, req.Priority, req.MaxRetries, req.BackoffAlgorithm, req.BackoffJitter, req.CronExpr, req.RunAt, req.CorrelationID, req.Timeout, req.Version, req.TenantID, webhookConfig, req.DedupKey, req.Dependencies, req.ShardKey, req.TTLSeconds)
+	job, err := h.service.CreateJobWithDedupMode(r.Context(), req.Type, req.Payload, req.Labels, req.Priority, req.MaxRetries, req.BackoffAlgorithm, req.BackoffJitter, req.CronExpr, req.RunAt, req.CorrelationID, req.Timeout, req.Version, req.TenantID, webhookConfig, req.DedupKey, req.Dependencies, req.ShardKey, req.TTLSeconds, req.DedupMode)
 	if err != nil {
+		var existing *service.ExistingJobError
+		if errors.As(err, &existing) && job != nil {
+			h.writeJSON(w, http.StatusOK, dto.FromJob(job))
+			return
+		}
 		if job != nil {
 			h.writeJSON(w, http.StatusServiceUnavailable, map[string]string{
 				"code": "ENQUEUE_UNCONFIRMED", "error": "job saved but queue delivery was not confirmed; check its status before retrying", "job_id": job.ID,

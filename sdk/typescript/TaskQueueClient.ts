@@ -18,6 +18,9 @@ export interface SubmitJobOptions {
     timeout?: number;
     correlationId?: string;
     dedupKey?: string;
+    dedupMode?: 'reject' | 'return_existing';
+    clientRef?: string;
+    dependsOnRefs?: string[];
     runAt?: string | Date;
     labels?: Record<string, string>;
 }
@@ -164,6 +167,7 @@ export class TaskQueueClient {
         };
         if (options.correlationId) body['correlation_id'] = options.correlationId;
         if (options.dedupKey) body['dedup_key'] = options.dedupKey;
+        if (options.dedupMode) body['dedup_mode'] = options.dedupMode;
         if (options.runAt) {
             body['run_at'] = options.runAt instanceof Date ? options.runAt.toISOString() : options.runAt;
         }
@@ -190,6 +194,8 @@ export class TaskQueueClient {
             timeout: opt.timeout !== undefined ? opt.timeout : 60,
             correlation_id: opt.correlationId,
             dedup_key: opt.dedupKey,
+            client_ref: opt.clientRef,
+            depends_on_refs: opt.dependsOnRefs,
             run_at: opt.runAt instanceof Date ? opt.runAt.toISOString() : opt.runAt,
             labels: opt.labels,
         }));

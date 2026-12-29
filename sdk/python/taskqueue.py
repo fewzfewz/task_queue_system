@@ -72,6 +72,7 @@ class TaskQueueClient:
         dedup_key: str = "",
         run_at: Optional[str] = None,
         labels: Optional[Dict[str, str]] = None,
+        dedup_mode: str = "",
     ) -> Dict[str, Any]:
         """
         Submit a single job to the queue.
@@ -89,6 +90,8 @@ class TaskQueueClient:
             body["correlation_id"] = correlation_id
         if dedup_key:
             body["dedup_key"] = dedup_key
+        if dedup_mode:
+            body["dedup_mode"] = dedup_mode
         if run_at:
             body["run_at"] = run_at
         if labels:

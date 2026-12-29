@@ -82,6 +82,19 @@ test('TaskQueueClient test suite', async (t) => {
         assert.strictEqual(requestsLog[requestsLog.length - 1].apiKey, 'ts-api-key');
     });
 
+    await t.test('submits dedup mode and batch graph references', async () => {
+        const client = new TaskQueueClient({ baseURL, apiKey: 'ts-api-key' });
+        await client.submit({ type: 'email', payload: {}, dedupKey: 'request-1', dedupMode: 'return_existing' });
+        assert.strictEqual(requestsLog[requestsLog.length - 1].data.dedup_mode, 'return_existing');
+        await client.submitBatch([
+            { type: 'email', payload: {}, clientRef: 'root' },
+            { type: 'email', payload: {}, dependsOnRefs: ['root'] },
+        ]);
+        const batch = requestsLog[requestsLog.length - 1].data.jobs;
+        assert.strictEqual(batch[0].client_ref, 'root');
+        assert.deepStrictEqual(batch[1].depends_on_refs, ['root']);
+    });
+
     await t.test('submitBatch submits array of jobs', async () => {
         const client = new TaskQueueClient({ baseURL, apiKey: 'ts-api-key' });
         const batch = await client.submitBatch([

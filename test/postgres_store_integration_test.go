@@ -127,10 +127,15 @@ func TestPostgresPersistsRuntimeOptions(t *testing.T) {
 
 	first := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
 	first.Paused = true
+	first.DedupKey = "runtime-options-key"
 	first.BackoffAlgorithm = jobs.BackoffLinear
 	first.BackoffJitter = jobs.JitterFull
 	if err := store.Save(ctx, first); err != nil {
 		t.Fatal(err)
+	}
+	byKey, err := store.GetByDedupKey(ctx, first.DedupKey, first.TenantID)
+	if err != nil || byKey.ID != first.ID {
+		t.Fatalf("dedup lookup returned %+v, %v", byKey, err)
 	}
 	second := jobs.NewJob("test", map[string]interface{}{}, nil, jobs.PriorityMedium, 3, time.Time{}, "", 60, 1, "tenant-a")
 	second.Paused = true

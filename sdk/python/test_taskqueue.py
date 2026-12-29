@@ -132,6 +132,13 @@ class TestTaskQueueClient(unittest.TestCase):
         self.assertEqual(job["status"], "pending")
         self.assertEqual(MockTaskQueueServer.requests_log[-1]["api_key"], "secret-key")
 
+    def test_submit_dedup_mode(self):
+        client = taskqueue.Client(self.base_url, api_key="test-key")
+        client.submit("email", {"to": "user@example.com"}, dedup_key="request-1", dedup_mode="return_existing")
+        data = MockTaskQueueServer.requests_log[-1]["data"]
+        self.assertEqual(data["dedup_key"], "request-1")
+        self.assertEqual(data["dedup_mode"], "return_existing")
+
     def test_submit_batch(self):
         client = taskqueue.Client(self.base_url, api_key="test-key")
         batch_resp = client.submit_batch([

@@ -49,6 +49,8 @@ type CreateJobRequest struct {
 	TenantID string `json:"tenant_id"`
 	// DedupKey is an optional submission idempotency key.
 	DedupKey string `json:"dedup_key,omitempty"`
+	// DedupMode is "reject" (default) or "return_existing" for single submissions.
+	DedupMode string `json:"dedup_mode,omitempty"`
 	// Dependencies is an optional list of job IDs that must complete before this job runs.
 	Dependencies []string `json:"dependencies,omitempty"`
 	// ClientRef names this job within a batch; DependsOnRefs links to batch members.
@@ -73,6 +75,12 @@ func (r *CreateJobRequest) Validate() error {
 	}
 	if r.CronExpr != "" && r.TTLSeconds > 0 {
 		return fmt.Errorf("ttl_seconds cannot be set on a recurring template")
+	}
+	if r.DedupMode != "" && r.DedupMode != "reject" && r.DedupMode != "return_existing" {
+		return fmt.Errorf("dedup_mode must be reject or return_existing")
+	}
+	if r.DedupMode == "return_existing" && r.DedupKey == "" {
+		return fmt.Errorf("return_existing requires dedup_key")
 	}
 
 	if r.Payload == nil {
@@ -246,6 +254,9 @@ func (r *BatchJobRequest) Validate() error {
 	for i, j := range r.Jobs {
 		if err := j.Validate(); err != nil {
 			return fmt.Errorf("job[%d]: %w", i, err)
+		}
+		if j.DedupMode == "return_existing" {
+			return fmt.Errorf("job[%d]: return_existing is only supported for single submissions", i)
 		}
 	}
 	return nil

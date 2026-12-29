@@ -55,6 +55,16 @@ func TestCreateJobRequestValidate(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "return existing requires key",
+			req:     CreateJobRequest{Type: "test", Payload: map[string]interface{}{}, DedupMode: "return_existing"},
+			wantErr: true,
+		},
+		{
+			name:    "invalid dedup mode",
+			req:     CreateJobRequest{Type: "test", Payload: map[string]interface{}{}, DedupKey: "k", DedupMode: "replace"},
+			wantErr: true,
+		},
+		{
 			name: "valid image job",
 			req: CreateJobRequest{
 				Type:    "image",

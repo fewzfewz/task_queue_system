@@ -61,6 +61,12 @@ curl -X POST http://localhost:8080/jobs \
 
 The response is a job object with an `id` and `status`. `priority` accepts `high`, `medium` (the default), or `low`. `timeout` is in seconds. If you submit a duplicate `dedup_key` for the same tenant, the API returns HTTP 409. This prevents duplicate submissions; workers may still retry or reclaim jobs, so handlers that cause side effects should also be idempotent.
 
+For an idempotent create response, set `"dedup_mode":"return_existing"` with
+`dedup_key` on a single job request. A new job returns HTTP 201; a repeated
+key returns HTTP 200 with the original job and ID. The default mode is
+`reject`, which returns HTTP 409 for a repeated key. `return_existing` is not
+accepted in batch requests so one batch never mixes old and new jobs.
+
 If a job record is saved but delivery to the queue cannot be confirmed, a single submission returns HTTP 503 with a `job_id` in the error body. Check that ID before retrying with a new dedup key. The scheduler reconciles pending records.
 
 ## Read status and cancel

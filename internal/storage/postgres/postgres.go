@@ -731,6 +731,21 @@ func (s *PostgresStore) IsDedupKeyTaken(ctx context.Context, dedupKey, tenantID 
 	return exists, err
 }
 
+func (s *PostgresStore) GetByDedupKey(ctx context.Context, dedupKey, tenantID string) (*jobs.Job, error) {
+	var id string
+	err := s.pool.QueryRow(ctx,
+		`SELECT id FROM jobs WHERE dedup_key = $1 AND tenant_id = $2`,
+		dedupKey, tenantID,
+	).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, models.ErrJobNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.GetByID(ctx, id)
+}
+
 func (s *PostgresStore) GetByIDs(ctx context.Context, ids []string) ([]*jobs.Job, error) {
 	rows, err := s.pool.Query(ctx,
 		`SELECT id, tenant_id, type, payload, status, priority,

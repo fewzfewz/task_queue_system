@@ -182,6 +182,32 @@ func TestCreateJob_Success(t *testing.T) {
 	}
 }
 
+func TestCreateJob_ReturnExistingDedupMode(t *testing.T) {
+	h, _ := newTestHandler()
+	request := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/jobs", bytes.NewBufferString(`{"type":"test","payload":{},"tenant_id":"tenant-a","dedup_key":"same-request","dedup_mode":"return_existing"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.CreateJob(rec, req)
+		return rec
+	}
+	first := request()
+	second := request()
+	if first.Code != http.StatusCreated || second.Code != http.StatusOK {
+		t.Fatalf("expected 201 then 200, got %d and %d: %s", first.Code, second.Code, second.Body.String())
+	}
+	var original, existing dto.JobResponse
+	if err := json.Unmarshal(first.Body.Bytes(), &original); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(second.Body.Bytes(), &existing); err != nil {
+		t.Fatal(err)
+	}
+	if existing.ID != original.ID {
+		t.Fatalf("return_existing created another job: original=%s second=%s", original.ID, existing.ID)
+	}
+}
+
 func TestCreateJob_InvalidJSON(t *testing.T) {
 	h, _ := newTestHandler()
 

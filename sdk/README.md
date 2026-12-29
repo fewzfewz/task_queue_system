@@ -53,6 +53,10 @@ Batch responses contain `total`, `processed`, `successful` (`index`, `job`),
 and optional `failed` (`index`, `job_id`, `error`). Check both arrays; HTTP
 207 means some saved jobs were not confirmed in the queue. A batch accepts up
 to 100 jobs.
+Single submissions can set `dedup_mode` to `return_existing` along with a
+`dedup_key`; a repeated key returns the original job with HTTP 200. The default
+mode returns HTTP 409. For a batch dependency graph, use `client_ref` and
+`depends_on_refs` on batch members.
 
 ### Go Client
 

@@ -1167,6 +1167,19 @@ const docTemplate = `{
                     "description": "DedupKey is an optional tenant-scoped duplicate submission key.",
                     "type": "string"
                 },
+                "dedup_mode": {
+                    "description": "DedupMode is reject (default) or return_existing for single submissions.",
+                    "type": "string"
+                },
+                "client_ref": {
+                    "description": "ClientRef names this job within a batch.",
+                    "type": "string"
+                },
+                "depends_on_refs": {
+                    "description": "DependsOnRefs links to batch members by client_ref.",
+                    "type": "array",
+                    "items": {"type": "string"}
+                },
                 "dependencies": {
                     "description": "Dependencies is an optional list of job IDs that must complete before this job runs.",
                     "type": "array",

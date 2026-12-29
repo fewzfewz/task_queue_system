@@ -57,6 +57,30 @@ type BatchEnqueueError struct {
 
 func (e *BatchEnqueueError) Error() string { return "one or more batch jobs could not be enqueued" }
 
+// ExistingJobError signals that return_existing resolved a duplicate key.
+// The returned job is the original persisted job and was not enqueued again.
+type ExistingJobError struct{}
+
+func (*ExistingJobError) Error() string { return "existing job returned for dedup key" }
+
+func (s *JobService) duplicateSubmission(ctx context.Context, key, tenantID, mode string) (*jobs.Job, error) {
+	if mode != "return_existing" {
+		return nil, apperr.NewConflict("job with this dedup_key already exists")
+	}
+	lookup, ok := s.store.(models.DedupLookup)
+	if !ok {
+		return nil, apperr.NewInternal("dedup lookup is unavailable", nil)
+	}
+	job, err := lookup.GetByDedupKey(ctx, key, tenantID)
+	if errors.Is(err, models.ErrJobNotFound) {
+		return nil, apperr.NewConflict("dedup key is reserved but its job is unavailable")
+	}
+	if err != nil {
+		return nil, apperr.NewInternal("failed to load existing job", err)
+	}
+	return job, &ExistingJobError{}
+}
+
 // SetSSEBroker attaches an SSE broker for real-time job event streaming.
 func (s *JobService) SetSSEBroker(b *sse.Broker) { s.sseBroker = b }
 
@@ -400,6 +424,21 @@ func (s *JobService) CreateJobBatch(ctx context.Context, requests []struct {
 }
 
 func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[string]interface{}, labels map[string]string, priority string, maxRetries int, backoffAlgorithm, backoffJitter, cronExpr string, runAtStr string, correlationID string, timeout int, version int, tenantID string, webhook *jobs.WebhookConfig, dedupKey string, dependencies []string, shardKey string, ttlSeconds int) (*jobs.Job, error) {
+	return s.CreateJobWithDedupMode(ctx, jobType, payload, labels, priority, maxRetries, backoffAlgorithm, backoffJitter, cronExpr, runAtStr, correlationID, timeout, version, tenantID, webhook, dedupKey, dependencies, shardKey, ttlSeconds, "reject")
+}
+
+// CreateJobWithDedupMode supports returning an existing job for a repeated key.
+func (s *JobService) CreateJobWithDedupMode(ctx context.Context, jobType string, payload map[string]interface{}, labels map[string]string, priority string, maxRetries int, backoffAlgorithm, backoffJitter, cronExpr string, runAtStr string, correlationID string, timeout int, version int, tenantID string, webhook *jobs.WebhookConfig, dedupKey string, dependencies []string, shardKey string, ttlSeconds int, dedupMode string) (*jobs.Job, error) {
+	mode := "reject"
+	if dedupMode != "" {
+		mode = dedupMode
+	}
+	if mode != "reject" && mode != "return_existing" {
+		return nil, apperr.NewInvalidArgument("invalid dedup mode")
+	}
+	if mode == "return_existing" && dedupKey == "" {
+		return nil, apperr.NewInvalidArgument("return_existing requires dedup_key")
+	}
 	if ttlSeconds < 0 || (cronExpr != "" && ttlSeconds > 0) {
 		return nil, apperr.NewInvalidArgument("invalid ttl_seconds for job")
 	}
@@ -424,7 +463,7 @@ func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[
 		if err != nil {
 			return nil, apperr.NewInternal("failed to check dedup key", err)
 		} else if taken {
-			return nil, apperr.NewConflict("job with this dedup_key already exists")
+			return s.duplicateSubmission(ctx, dedupKey, tenantID, mode)
 		}
 	}
 
@@ -515,7 +554,7 @@ func (s *JobService) CreateJob(ctx context.Context, jobType string, payload map[
 	if err := outbox.SaveWithDelivery(ctx, job, deliver); err != nil {
 		s.logger.Error("failed to persist job", "job_id", job.ID, "error", err)
 		if strings.Contains(err.Error(), "idx_jobs_dedup_key_unique") || strings.Contains(err.Error(), "duplicate key") {
-			return nil, apperr.NewConflict("job with this dedup_key already exists concurrently")
+			return s.duplicateSubmission(ctx, dedupKey, tenantID, mode)
 		}
 		return nil, apperr.NewInternal("failed to persist job", err)
 	}

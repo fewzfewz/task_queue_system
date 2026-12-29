@@ -37,7 +37,10 @@ type SubmitJobRequest struct {
 	Version          int                    `json:"version,omitempty"`
 	Webhook          *WebhookConfig         `json:"webhook,omitempty"`
 	DedupKey         string                 `json:"dedup_key,omitempty"`
+	DedupMode        string                 `json:"dedup_mode,omitempty"`
 	Dependencies     []string               `json:"dependencies,omitempty"`
+	ClientRef        string                 `json:"client_ref,omitempty"`
+	DependsOnRefs    []string               `json:"depends_on_refs,omitempty"`
 	ShardKey         string                 `json:"shard_key,omitempty"`
 }
 
